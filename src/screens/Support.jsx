@@ -1,8 +1,10 @@
 /* Support (#support, #ticket-<id>): tickets brands and creators open from "Help & support" on the website.
    - GET   /v1/admin/support/tickets/?status=&topic=&role=&priority=&assignee=&q=   the queue
    - GET   /v1/admin/support/tickets/<id>/                                          one ticket, with internal notes
-   - POST  /v1/admin/support/tickets/<id>/reply/ { text }    the user sees it; status → waiting_on_user
-   - POST  /v1/admin/support/tickets/<id>/notes/ { text }    admins only
+   - POST  /v1/admin/support/tickets/<id>/reply/ { message }    the user sees it; status → waiting_on_user
+   - POST  /v1/admin/support/tickets/<id>/notes/ { message }    admins only
+   The live API names the text field "message" (as the website does when users write); "text" goes along too, and
+   api.js drops whichever one the backend refuses as unknown.
    - POST  /v1/admin/support/tickets/<id>/assign/ { adminId | "me" | null }
    - PATCH /v1/admin/support/tickets/<id>/ { priority?, status? }
    Until the backend has these, the screen says it is not connected yet (404). */
@@ -36,10 +38,10 @@ const tk = t => {
     order: order ? { id: str(order.id), title: str(order.title) || 'Order', status: str(order.status), amount: order.amount } : null,
     assignee: t.assignee ? nameOf(t.assignee) : '', assigneeId: t.assignee ? idOf(t.assignee) : '',
     waitingSince: str(t.waitingSince), updatedAt: str(pick(t.updatedAt, t.createdAt)), createdAt: str(t.createdAt),
-    last: t.lastMessage ? str(t.lastMessage.text) : '',
+    last: t.lastMessage ? str(pick(t.lastMessage.text, t.lastMessage.body, t.lastMessage.message)) : '',
     messages: arr(t.messages).map(m => ({
       id: str(m.id), author: /admin|support|staff/.test(str(m.author).toLowerCase()) ? 'admin' : /system/.test(str(m.author).toLowerCase()) ? 'system' : 'user',
-      name: str(pick(m.adminName, m.authorName)), internal: !!m.internal, text: str(pick(m.text, m.body)), at: str(m.createdAt),
+      name: str(pick(m.adminName, m.authorName)), internal: !!m.internal, text: str(pick(m.text, m.body, m.message)), at: str(m.createdAt),
       files: arr(m.attachments).map(a => ({ id: str(pick(a.uploadId, a.id)), name: str(pick(a.fileName, a.name)) || 'Attachment' }))
     }))
   };
@@ -96,7 +98,8 @@ function Composer({ t, done }) {
   const send = () => {
     if (!text.trim()) { setErr(mode === 'reply' ? 'Write the reply first.' : 'Write the note first.'); return; }
     setBusy(true); setErr('');
-    (mode === 'reply' ? api.supportReply(t.id, { text: text.trim() }) : api.supportNote(t.id, { text: text.trim() })).then(
+    const body = { message: text.trim(), text: text.trim() };
+    (mode === 'reply' ? api.supportReply(t.id, body) : api.supportNote(t.id, body)).then(
       () => { setBusy(false); setText(''); L.toast(mode === 'reply' ? `Reply sent on ${t.ref}` : 'Note added'); refreshCounts(); done(); },
       e => { setBusy(false); setErr(errText(e)); });
   };

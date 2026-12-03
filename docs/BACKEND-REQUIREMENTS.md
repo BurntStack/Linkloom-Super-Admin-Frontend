@@ -85,7 +85,7 @@ Each item: `id, title, body, kind (verify|report|dispute|bids|payment|campaign|a
   user { id, name, email, role, profileId, accountStatus }, order { id, title, status, amount } (optional), assignee { id, name },
   waitingSince, createdAt, updatedAt, lastMessage { text }`.
 - Detail also: `messages [{ id, author (user|admin|system), adminName, internal, text, createdAt, attachments [{ uploadId, fileName }] }]` — internal notes only for admins.
-- Writes: `reply/ { text }` (status → waiting_on_user, user notified) · `notes/ { text }` · `assign/ { adminId | "me" | null }` · `PATCH { priority?, status? }`.
+- Writes: `reply/ { message }` (status → waiting_on_user, user notified) · `notes/ { message }` (same field name as the website's `messages/ { message }`) · `assign/ { adminId | "me" | null }` · `PATCH { priority?, status? }`.
 - Every write goes in the audit log as `support.reply|note|assign|priority|resolve|close|reopen`.
 - `GET /v1/admin/system/counts/` should include `support: { open }` (sidebar badge); notifications for new tickets use `targetType: "support_ticket", targetId`.
 - Attachments open through `GET /v1/uploads/<id>/download-url/`, which must allow admins.
