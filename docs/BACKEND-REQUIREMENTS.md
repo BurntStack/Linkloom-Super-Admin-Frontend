@@ -115,3 +115,21 @@ The creator page in the console now has a **Profile** section showing all the de
 - **Not stored on the server yet** (the creator app keeps them only on the creator's phone, so no admin can see them):
   date of birth (`dob`), `gender`, and portfolio links (`portfolio: [{ url, title }]`). Please add these to the creator
   profile, accept them on `PATCH /v1/creators/me/`, and return them to admins. `phone` too, if it isn't stored yet.
+
+## 12. Followers and full details on the account pages, without the public profile
+Until section 11 is done, the console fills gaps on creator and brand pages from the public profiles
+(`GET /v1/creators/<id>/`, `GET /v1/brands/<id>/`, `GET /v1/creators/?limit=100`). That stopgap has limits that only the
+admin endpoints can fix:
+- **Unapproved creators**: the creators an admin most needs to check are the ones waiting for approval, and those may be
+  hidden from the public endpoints. Their followers and details then show as "Not filled in".
+- **Private fields** (phone, UPI ID, full name, date of birth, gender) are, correctly, never on the public profile. Admins
+  see them only if `GET /v1/admin/users/creators/<id>/` returns them (section 11).
+- **Accounts list**: please put `followers` (total across platforms), `handle` (primary platform) and `city` on every
+  item of `GET /v1/admin/users/creators/`. The console now takes them from the first 100 public creators only.
+- **Followers per platform** on the admin creator record: `instagram` and `youtube` as `{ handle, url, followersCount,
+  avgViews, engagementRate, verified }`, plus a total `followers` and `engagementRate`.
+- **Public-profile fields** on the admin creator record too: `slug, verified, rating, reviewCount, repliesWithin,
+  gallery [{ url, title }]`, the photo URL (`avatarUrl`).
+- **Brand detail** `GET /v1/admin/users/brands/<id>/` should return everything a brand saves through `PATCH /v1/brands/me/`:
+  `name, about, website, industry, legalName, gstin, billingAddress, stateCode, contactName, phone, email, logoUrl,
+  instagram, linkedin` and any other social links, plus `user { id, email, fullName, phone, dateJoined, lastLogin }`.
