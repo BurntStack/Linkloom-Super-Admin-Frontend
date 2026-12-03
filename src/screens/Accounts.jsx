@@ -37,6 +37,19 @@ function isSuspended(r) {
   return [r, r.user, r.account, r.profile].filter(o => o && typeof o === 'object').some(o => SUSP.test(String(o.status || '').toLowerCase()) || SUSP.test(String(o.accountStatus || '').toLowerCase())
     || o.isSuspended === true || o.suspended === true || !!o.suspendedAt || o.isActive === false || o.is_active === false);
 }
+const deletedUsers = new Set();
+function isDeletedAccount(a) {
+  if (deletedUsers.has(a.userId)) return true;
+  const r = a.raw;
+  if ([r, r?.user, r?.account, r?.profile].some(o => o && (
+    o.isDeleted === true || o.is_deleted === true || o.deletedAt || o.deleted_at ||
+    [o.status, o.accountStatus, o.account_status].some(status => String(status).toLowerCase() === 'deleted')
+  ))) return true;
+  // Older responses identify anonymized accounts by a matching name and identifier.
+  const match = /^Deleted (?:Creator|Brand) ([0-9a-f]{8})$/i.exec(a.name);
+  return !!match && [a.handle, a.email, a.contact].some(value =>
+    String(value || '').toLowerCase().startsWith('deleted-' + match[1].toLowerCase() + '-'));
+}
 /* what this tab just did wins over a record that does not say (user id -> true / false) */
 const justSet = {};
 const susp = a => (a.userId && a.userId in justSet ? justSet[a.userId] : a.status === 'suspended' || isSuspended(a.raw));
@@ -61,10 +74,11 @@ function List() {
   const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
   const pubBy = Object.fromEntries(arr(pub.data).map(x => [str(x.id), x]));
   /* the public list knows followers, handles and city for creators brands can see: fill the gaps from it */
-  const all = p.rows.map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
+  const loaded = p.rows.map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
+  const all = loaded.filter(a => a && !isDeletedAccount(a));
   /* the same filters again here, in case the backend ignores one */
   const rows = all.filter(a => (u.status === 'all' || (u.status === 'suspended') === susp(a)) && fs.every(f => f[2](a)));
-  const total = num(p.meta && pick(p.meta.total, p.meta.count));
+  const total = loaded.length === all.length ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
   const nSusp = all.filter(susp).length;
   useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };
@@ -189,7 +203,7 @@ function Security({ kind, a, after }) {
     lead: <p>This permanently deletes the {kind} account for {a.name} (user ID {a.userId}).</p>,
     reasons: ['User requested deletion', 'Duplicate account'],
     run: o => api.deleteUser(a.userId, { reason: why(o) }),
-    toast: 'User deleted', done: () => { window.location.hash = 'accounts'; }
+    toast: 'User deleted', done: () => { deletedUsers.add(a.userId); window.location.hash = 'accounts'; }
   });
   const suspend = () => confirm({
     title: `Suspend ${a.name}`, cta: 'Suspend account', danger: true,
