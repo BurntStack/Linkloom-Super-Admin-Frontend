@@ -13,14 +13,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import L, { data } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
 import { useRerender } from '../lib/hooks.js';
-import { api, can, whoCan, str, pick, num, arr } from '../lib/admin.js';
+import { api, can, whoCan, str, pick, num, arr, label, nameOf } from '../lib/admin.js';
 import { toCreator, toBrand, toReport, toOrder, toCampaign, toAudit, toSession, toCategory, toVerification, auditLabel } from '../lib/model.js';
 import { mailMask, mask, freeMail, gstState } from './Verify.jsx';
 import Av, { photoOf } from '../components/Av.jsx';
 import Icon from '../components/Icon.jsx';
 import Lq from '../components/Lq.jsx';
 import { confirm, LogLine } from '../components/Confirm.jsx';
-import { useLoad, usePaged, More, Failed, Loading, errText } from '../components/Admin.jsx';
+import { useLoad, usePaged, More, Failed, Loading, Fields, Lists, errText, inr, when } from '../components/Admin.jsx';
 
 const ui = () => (data.ui.accounts = data.ui.accounts || { tab: 'creator', q: '', status: 'all', f: [] });
 const BADGES = [['Verified Pro', 'Verified KYC and 5+ approved jobs'], ['Top rated', 'Rated 4.7 or more by brands'], ['Rising', 'Fast-growing new creator']];
@@ -233,6 +233,98 @@ const RepStatus = ({ r }) => <span className={`pill ${r.status === 'open' ? 'pil
 const flatOf = d => (d && d.profile && typeof d.profile === 'object' ? { ...d, ...d.profile, user: d.user || d.profile.user } : d);
 const kycReq = (kind, id) => api.verifications({ status: 'pending', kind }).then(p => p.rows.map(toVerification).find(v => v.account === id)).catch(() => null);
 
+/* ---------- what the creator filled in ----------
+   Everything the creator entered in the app, for context: PATCH /v1/creators/me/ takes displayName, bio, categories,
+   location, primaryPlatform, languages, instagram / youtube { handle, followersCount, avgViews, engagementRate }, upiId
+   and phone; packages hold the starting price. Each is read under the likely names; a field the creator left empty says
+   so. Below that, every other field the record holds, so nothing the backend sends is hidden. */
+const lc = v => str(v).toLowerCase();
+const PLAT = { instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook', x: 'X', twitter: 'X', linkedin: 'LinkedIn', snapchat: 'Snapchat', moj: 'Moj', josh: 'Josh', sharechat: 'ShareChat', threads: 'Threads' };
+const isUrl = v => /^https?:\/\//i.test(str(v));
+function platformsOf(r) {
+  const out = [];
+  const add = (key, p) => {
+    if (p == null || p === '' || p === false) return;
+    const o = typeof p === 'object' ? p : { handle: p };
+    const k = lc(pick(o.platform, o.type, o.name, key));
+    if (!k || out.some(x => x.k === k)) return;
+    const handle = str(pick(o.handle, o.username, o.userName));
+    const url = str(pick(o.url, o.link, o.profileUrl, isUrl(handle) ? handle : null))
+      || (handle && k === 'instagram' ? `https://www.instagram.com/${handle.replace(/^@/, '')}/` : handle && k === 'youtube' ? `https://www.youtube.com/${handle.startsWith('@') ? handle : '@' + handle}` : '');
+    out.push({ k, name: PLAT[k] || label(k), handle: isUrl(handle) ? '' : handle, url,
+      followers: num(pick(o.followersCount, o.followers, o.followerCount, o.subscribers)), views: num(pick(o.avgViews, o.averageViews)),
+      er: num(pick(o.engagementRate, o.er)), verified: o.verified === true || o.isVerified === true });
+  };
+  add('instagram', pick(r.instagram, r.instagramHandle));
+  add('youtube', pick(r.youtube, r.youtubeHandle, r.youtubeChannel));
+  const p = pick(r.platforms, r.socials, r.socialLinks, r.socialAccounts);
+  if (Array.isArray(p)) p.forEach(x => add('', x)); else if (p && typeof p === 'object') Object.entries(p).forEach(([k, v]) => add(k, v));
+  return out;
+}
+const ageOf = d => { const t = Date.parse(d); if (!Number.isFinite(t)) return null; const a = (Date.now() - t) / (365.25 * 864e5); return a > 0 && a < 120 ? Math.floor(a) : null; };
+const listOf = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(',') : []).map(x => (x && typeof x === 'object' ? nameOf(x) : str(x).trim())).filter(Boolean);
+/* the keys the Profile section and the rest of the page already show, so the full list below does not repeat them */
+const SHOWN = new Set(['id', 'name', 'displayName', 'fullName', 'handle', 'username', 'email', 'phone', 'mobile', 'phoneNumber', 'bio', 'about', 'description',
+  'city', 'location', 'region', 'state', 'country', 'primaryPlatform', 'categories', 'niches', 'tags', 'languages', 'dob', 'dateOfBirth', 'birthDate', 'gender',
+  'upiId', 'upi', 'vpa', 'instagram', 'instagramHandle', 'youtube', 'youtubeHandle', 'youtubeChannel', 'platforms', 'socials', 'socialLinks', 'socialAccounts',
+  'packages', 'rateCard', 'startPrice', 'startingPrice', 'portfolio', 'portfolioLinks', 'workSamples', 'audienceGeo', 'audience', 'user', 'profile',
+  'badges', 'featured', 'isFeatured', 'orders', 'abuseReports', 'reportList', 'adminHistory', 'auditTrail', 'history']);
+
+function Profile({ c }) {
+  const r = c.raw || {}, u = (r.user && typeof r.user === 'object' ? r.user : {});
+  const dob = str(pick(r.dob, r.dateOfBirth, r.birthDate)), age = dob ? ageOf(dob) : null;
+  const plats = platformsOf(r);
+  const pkgs = [...arr(pick(r.packages, r.rateCard)), ...[pick(r.startPrice, r.startingPrice)].filter(x => x && typeof x === 'object')];
+  const prices = pkgs.filter(x => x.active !== false).map(x => num(pick(x.price, x.amount, x.rate))).filter(x => x != null && x > 0);
+  const startNum = pick([pick(r.startPrice, r.startingPrice)].find(x => x != null && typeof x !== 'object'), prices.length ? Math.min(...prices) : null);
+  const work = arr(pick(r.portfolio, r.portfolioLinks, r.workSamples)).map(x => (x && typeof x === 'object' ? { url: str(pick(x.url, x.link)), title: str(pick(x.title, x.name, x.caption, x.url, x.link)) } : { url: str(x), title: str(x) })).filter(x => x.url || x.title);
+  const geo = listOf(pick(r.audienceGeo, r.audience && r.audience.geo));
+  const loc = r.location && typeof r.location === 'object' ? r.location : null;
+  const city = loc ? [loc.city, pick(loc.state, loc.region), loc.country].filter(Boolean).join(', ') : str(pick(r.location, [r.city, pick(r.region, r.state)].filter(Boolean).join(', ')));
+  const rows = [
+    ['Display name', pick(r.displayName, r.name)],
+    ['Full name', pick(r.fullName, u.fullName, u.name)],
+    ['Handle', pick(r.handle, r.username)],
+    ['Email', pick(r.email, u.email)],
+    ['Phone', pick(r.phone, r.mobile, r.phoneNumber, u.phone, u.mobile, u.phoneNumber)],
+    ['Location', [city, !loc && r.country].filter(Boolean).join(', ')],
+    ['Primary platform', r.primaryPlatform ? PLAT[lc(r.primaryPlatform)] || label(r.primaryPlatform) : ''],
+    ['Categories', listOf(pick(r.categories, r.niches)).join(', ')],
+    ['Languages', listOf(r.languages).join(', ')],
+    ['Date of birth', dob ? `${L.fmtDate(dob, { year: true })}${age != null ? ` (${age})` : ''}` : ''],
+    ['Gender', r.gender ? label(r.gender) : ''],
+    ['UPI ID', pick(r.upiId, r.upi, r.vpa)],
+    ['Starting price', startNum != null ? inr(startNum) : ''],
+    ['Audience', geo.join(', ')],
+    ['Last active', c.lastActive ? when(c.lastActive) : '']
+  ];
+  const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !SHOWN.has(k)));
+  if (u && Object.keys(u).length) rest.account = u;
+  return (
+    <section className="acc-sec" aria-labelledby="accProf"><h2 className="t-h2" id="accProf">Profile</h2>
+      <p className="muted">What {c.name.split(' ')[0]} filled in on Linkloom.</p>
+      {pick(r.bio, r.about, r.description) ? <p className="acc-bio">{str(pick(r.bio, r.about, r.description))}</p> : <p className="muted">No bio yet.</p>}
+      <dl className="adm-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v != null && v !== '' ? v : <span className="muted">Not filled in</span>}</dd></div>)}</dl>
+      <h3 className="t-h3">Platforms</h3>
+      {plats.length ? <ul className="acc-ord acc-plat">{plats.map(x => <li key={x.k}><div className="acc-plat-r">
+        <span><b>{x.name}{x.verified ? ' · verified' : ''}</b><span>{x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer">{x.handle || x.url}</a> : x.handle || 'No handle'}</span></span>
+        <span className="num">{[x.followers != null && `${L.compact(x.followers)} followers`, x.views != null && `${L.compact(x.views)} avg views`, x.er != null && `${x.er}% ER`].filter(Boolean).join(' · ') || <span className="muted">No numbers shared</span>}</span>
+      </div></li>)}</ul> : <p className="muted">No platforms added.</p>}
+      {pkgs.length ? <><h3 className="t-h3">Packages and prices</h3>
+        <ul className="acc-ord acc-plat">{pkgs.map((x, i) => <li key={x.id || i}><div className="acc-plat-r">
+          <span><b>{str(pick(x.title, x.name, x.deliverables)) || 'Package'}</b><span>{[x.platform && (PLAT[lc(x.platform)] || label(x.platform)), x.deliverables, num(x.deliveryDays) != null && `${x.deliveryDays} days`, x.active === false && 'not active'].filter(Boolean).join(' · ')}</span></span>
+          <span className="num">{inr(pick(x.price, x.amount, x.rate))}</span>
+        </div></li>)}</ul></> : null}
+      {work.length ? <><h3 className="t-h3">Portfolio</h3>
+        <ul className="acc-ord acc-plat">{work.map((x, i) => <li key={i}><div className="acc-plat-r"><span>{x.url && isUrl(x.url) ? <a href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a> : x.title}</span></div></li>)}</ul></> : null}
+      <details className="acc-all"><summary>Everything else on file</summary>
+        <Fields obj={rest} />
+        <Lists obj={rest} />
+      </details>
+    </section>
+  );
+}
+
 /* ---------- creator detail ---------- */
 function CreatorView({ id }) {
   const root = useRef(null);
@@ -281,6 +373,7 @@ function CreatorView({ id }) {
       </dl>
       <div className="acc-grid">
         <div className="acc-col">
+          <Profile c={c} />
           <section className="acc-sec" aria-labelledby="accBdg"><h2 className="t-h2" id="accBdg">Badges</h2>
             <p className="muted">Badges show on the creator’s public profile and in brand search.</p>
             <ul className="acc-badges">{BADGES.map(([b, d]) => { const on = hasBadge(c, b), need = b === 'Verified Pro' && c.kyc !== 'verified' && !on;

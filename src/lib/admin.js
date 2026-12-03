@@ -143,4 +143,4 @@ const MONEY = /(amount|paise|price|budget|escrow|balance|revenue|commission|gate
 const NOT_MONEY = /(count|number|qty|quantity|percent|pct|rate|bps|ratio|days|hours|months|orders$|^n$|id$)/i;
 export const isMoneyKey = k => MONEY.test(k) && !NOT_MONEY.test(k);
 export const label = k => String(k).replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/\b(Id|Pan|Cin|Gst|Gstin|Ifsc|Kyc|Ip|Sla|Url)\b/gi, w => w.toUpperCase());
-export const isDateKey = k => /(At|_at|Date|date|On|_on)$/.test(k) || /^(created|updated|submitted|decided|closes|expires)/i.test(k);
+export const isDateKey = k => /(At|_at|Date|date|On|_on|Joined|joined|Login|login|Seen|seen)$/.test(k) || /^(created|updated|submitted|decided|closes|expires)/i.test(k);

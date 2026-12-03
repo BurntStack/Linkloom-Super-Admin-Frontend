@@ -104,3 +104,14 @@ For an account that never sent a request, the console offers two actions (both t
 - Creator and brand records (list and detail) should carry the KYC status as `kycStatus` / `verificationStatus`
   (`not_started | in_progress | pending | verified | rejected`).
 - When "Ask for more info" was used, return the requested steps as `requestedItems` on the verification record.
+
+## 11. Everything a creator entered, on the admin creator record
+The creator page in the console now has a **Profile** section showing all the details a creator filled in, plus an
+"Everything else on file" list of any other field the record carries. For it to be complete:
+- `GET /v1/admin/users/creators/<id>/` should return every field the creator saves through `PATCH /v1/creators/me/`:
+  `displayName, bio, categories, location, primaryPlatform, languages, instagram, youtube` (each `{ handle, followersCount,
+  avgViews, engagementRate }`), `upiId, phone`, the photo URL, and `packages` (`{ title, platform, deliverables, price (paise), deliveryDays, active }`).
+- Also the account: `user { id, email, fullName, phone, dateJoined, lastLogin }`.
+- **Not stored on the server yet** (the creator app keeps them only on the creator's phone, so no admin can see them):
+  date of birth (`dob`), `gender`, and portfolio links (`portfolio: [{ url, title }]`). Please add these to the creator
+  profile, accept them on `PATCH /v1/creators/me/`, and return them to admins. `phone` too, if it isn't stored yet.

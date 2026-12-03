@@ -100,6 +100,17 @@
 .acc-reps-t b,.acc-ord b{font-weight:600;font-size:15px;line-height:22px}
 .acc-reps-t span,.acc-ord a>span:first-child span{font-size:13px;line-height:18px;color:var(--ll-slate);overflow-wrap:anywhere}
 .acc-ord .num{font-size:14px;white-space:nowrap}
+.acc-bio{font-size:16px;line-height:24px;white-space:pre-wrap;overflow-wrap:anywhere}
+.acc-sec>.t-h3{margin-top:8px}
+.acc-plat-r{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0}
+.acc-plat-r>span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.acc-plat-r>span:first-child span{font-size:13px;line-height:18px;color:var(--ll-slate);overflow-wrap:anywhere}
+.acc-plat-r a{text-decoration:underline;text-underline-offset:3px}
+.acc-plat-r .num{text-align:right;white-space:normal}
+.acc-all{border-top:1px solid var(--ll-rule);padding-top:12px}
+.acc-all>summary{cursor:pointer;font-weight:600;font-size:14px;line-height:20px;padding:4px 0}
+.acc-all[open]>summary{margin-bottom:8px}
+.acc-all .adm-card{margin-top:16px}
 
 /* security card */
 .acc-secu{gap:20px}
