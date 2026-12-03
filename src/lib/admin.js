@@ -34,6 +34,9 @@ export const api = {
   approveVerification: (id, body = {}) => post(`${A}/verifications/${e(id)}/approve/`, body),
   rejectVerification: (id, body) => post(`${A}/verifications/${e(id)}/reject/`, body),
   requestInfo: (id, body) => post(`${A}/verifications/${e(id)}/request-info/`, body),
+  /* an account with no verification request: remind it to verify, or approve it without documents (Super admin) */
+  remindKyc: (userId, body) => post(`${A}/users/${e(userId)}/kyc/remind/`, body),
+  approveAccount: (userId, body) => post(`${A}/users/${e(userId)}/kyc/approve/`, body),
 
   /* D. campaign moderation */
   campaigns: (q, cursor) => page(`${A}/campaigns/`, { query: q, cursor }),

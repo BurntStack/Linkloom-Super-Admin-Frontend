@@ -380,6 +380,7 @@ const ALABEL = {
   'account.suspend': 'Suspended an account', 'account.reactivate': 'Reactivated an account', 'account.password_reset': 'Sent a password reset', 'account.sessions_invalidate': 'Signed an account out of its devices', 'account.warn': 'Warned an account',
   'creator.tags_edit': 'Edited creator tags', 'creator.badges_edit': 'Edited badges', 'creator.feature': 'Featured a creator', 'creator.unfeature': 'Unfeatured a creator',
   'verification.approve': 'Approved verification', 'verification.reject': 'Rejected verification', 'verification.request_info': 'Asked for more info',
+  'verification.remind': 'Asked an account to verify', 'verification.approve_direct': 'Approved an account without documents',
   'report.dismiss': 'Dismissed a report', 'report.remove': 'Removed content', 'report.warn': 'Warned an account',
   'campaign.approve': 'Approved a campaign', 'campaign.reject': 'Rejected a campaign', 'campaign.hide': 'Hid a campaign', 'campaign.remove': 'Removed a campaign', 'campaign.restore': 'Restored a campaign',
   'bids.freeze': 'Froze bids', 'bids.dismiss': 'Dismissed a bid alert', 'review.delete': 'Deleted a review', 'review.keep': 'Kept a review',

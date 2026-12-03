@@ -89,3 +89,18 @@ Each item: `id, title, body, kind (verify|report|dispute|bids|payment|campaign|a
 - Every write goes in the audit log as `support.reply|note|assign|priority|resolve|close|reopen`.
 - `GET /v1/admin/system/counts/` should include `support: { open }` (sidebar badge); notifications for new tickets use `targetType: "support_ticket", targetId`.
 - Attachments open through `GET /v1/uploads/<id>/download-url/`, which must allow admins.
+
+## 10. Accounts with no verification request (Accounts → creator or brand page, "Verification" card)
+A creator can sign up and browse, but cannot bid, accept offers or pitch brands until a Super admin approves its ID
+check. Brands: the business check is switched off in the brand app for now, so brands must NOT be refused with
+`KYC_REQUIRED` (creating a campaign, sending an offer, checkout) until it comes back.
+For an account that never sent a request, the console offers two actions (both take the **user id**):
+- `POST /v1/admin/users/<user_id>/kyc/remind/` `{ message, reason }` (creators only for now): send the message to the user as an in-app
+  notification (type `kyc_reminder`, opens the verify screen) and by email/SMS. Audit action `verification.remind`.
+  Roles: super_admin, trust_safety.
+- `POST /v1/admin/users/<user_id>/kyc/approve/` `{ reason, note }`: set the account's KYC status to `verified` without
+  documents (same effect as approving a request: `GET /v1/kyc/` status and the user's `kycStatus` become `verified`, a
+  `kyc_verified` notification goes out). Audit action `verification.approve_direct` with the reason. Role: super_admin only.
+- Creator and brand records (list and detail) should carry the KYC status as `kycStatus` / `verificationStatus`
+  (`not_started | in_progress | pending | verified | rejected`).
+- When "Ask for more info" was used, return the requested steps as `requestedItems` on the verification record.

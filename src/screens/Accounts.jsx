@@ -127,6 +127,51 @@ function History({ a, bump }) {
   );
 }
 
+/* Verification for one account. A pending request opens on the verification desk. An account that never sent one (it
+   joined and can browse, but cannot bid, accept or pitch until approved) can be reminded to verify, or a Super admin
+   can approve it without documents, with the reason in the audit log.
+   Brands: the brand app has the business check switched off for now (brand app kyc.jsx BRAND_KYC_REQUIRED = false), so
+   brands work without approval and are never reminded; a Super admin can still mark one verified.
+   - POST /v1/admin/users/<user_id>/kyc/remind/   { message, reason }   in-app notification + email/SMS to the user
+   - POST /v1/admin/users/<user_id>/kyc/approve/  { reason, note }      KYC status → verified, kyc_verified notification */
+const notBuilt = (a, p) => p.catch(e => {
+  if (e && (e.status === 404 || e.status === 405) && !/user/i.test(String(e.message || ''))) { e.status = 0; e.message = 'The backend does not have this action yet. Ask the backend team to add it (see docs/BACKEND-REQUIREMENTS.md).'; }
+  return onUser(a, Promise.reject(e));
+});
+function Verification({ kind, a, v, after }) {
+  const k = kind === 'brand' ? a.verify : a.kyc, ok = k === 'verified', brandOff = kind === 'brand';
+  const first = String(kind === 'brand' ? (a.contact || a.name) : a.name).split(' ')[0] || 'there';
+  const noUid = !a.userId;
+  const what = kind === 'brand' ? 'post collabs, send offers and pay into escrow' : 'bid on collabs and accept offers';
+  const steps = kind === 'brand' ? 'your business PAN, the ID of the person signing up and a bank account for refunds' : 'your PAN, an ID document and your bank account';
+  const msg = `Hi ${first}, welcome to Linkloom. To ${what}, please verify your ${kind === 'brand' ? 'business' : 'ID'}: it needs ${steps} and takes about 4 minutes. Open Linkloom and tap “Verify ${kind === 'brand' ? 'your business' : 'your ID'}”. Our team reviews it within ${kind === 'brand' ? '48' : '24'} hours. – Linkloom Trust team`;
+  const remind = () => confirm({
+    title: `Ask ${first} to verify`, cta: 'Send reminder', rows: 7, max: 2000,
+    lead: <p>{`${a.name} has ${k === 'under_review' ? 'a check under review' : k === 'action_needed' || k === 'rejected' ? 'a check that needs fixing' : 'not sent a verification yet'}. They get this in the app and by email.`}</p>,
+    noteLabel: 'Message', placeholder: 'Message to the account', note: msg,
+    run: ({ note }) => notBuilt(a, api.remindKyc(a.userId, { message: note, reason: 'Reminded to verify' })), toast: 'Reminder sent · Logged to audit', done: after
+  });
+  const approve = () => confirm({
+    title: `Approve ${a.name} without documents`, cta: 'Approve account', danger: true,
+    lead: <p>{brandOff ? `${a.name} is marked verified, so creators see a verified brand. Use this only when you have confirmed the business another way.` : `${a.name} becomes verified and can ${what} at once, without the ID check. Use this only when you have confirmed who they are another way.`}</p>,
+    reasons: kind === 'brand' ? ['Known brand, confirmed on a call', 'Documents checked outside the app', 'Partner or pilot brand'] : ['Known creator, confirmed on a video call', 'Documents checked outside the app', 'Partner or pilot creator'],
+    placeholder: 'How you confirmed it, for the audit log',
+    run: ({ reason, note }) => notBuilt(a, api.approveAccount(a.userId, { reason: reason === 'Other' ? note : reason, note })), toast: 'Approved · Logged to audit', done: after
+  });
+  return (
+    <section className="acc-sec acc-card" aria-labelledby="accVer">
+      <h2 className="t-h3" id="accVer">Verification</h2>
+      <div className="acc-status"><KycPill k={k} /><p>{ok ? (brandOff ? 'Marked verified.' : `Approved. ${first} can ${what}.`) : v ? 'A request is waiting on the verification desk.' : k === 'under_review' ? 'Sent for review.' : brandOff ? 'The business check is off in the brand app for now, so brands work without it. You can still mark this brand verified.' : `Can browse, but cannot ${what} until approved.`}</p></div>
+      {ok ? null : v ? <Lq as="a" className="lq-p lq-sm" href={`#verify-${v.id}`}><Icon n="shield" className="ic" />Open the request</Lq> : <>
+        {noUid ? <p className="err">The API did not send this account's user id, so these actions are off.</p> : null}
+        {brandOff ? null : <Lq className="lq-s lq-sm" onClick={remind} disabled={noUid || !can('verify')}><Icon n="send" className="ic" />Ask to verify</Lq>}
+        <Lq className="lq-s lq-sm" onClick={approve} disabled={noUid || !can('verifyOverride')}><Icon n="check" className="ic" />Approve without documents</Lq>
+        {!can('verifyOverride') ? <p className="t-cap muted">Only a Super admin can approve without documents.</p> : null}
+      </>}
+    </section>
+  );
+}
+
 function Security({ kind, a, after }) {
   const sess = useLoad(() => (a.userId && can('accounts') ? api.sessions(a.userId).then(p => p.rows.map(toSession)) : Promise.resolve(null)), [a.userId]);
   const ss = sess.data || [];
@@ -258,6 +303,7 @@ function CreatorView({ id }) {
           </section>
         </div>
         <div className="acc-col acc-col--side">
+          <Verification kind="creator" a={c} v={v} after={() => { after(); vr.reload(); }} />
           <Security kind="creator" a={c} after={after} />
           <section className="acc-sec acc-card" aria-labelledby="accOrd"><h2 className="t-h3" id="accOrd">Orders</h2>
             {orders.length ? <ul className="acc-ord">{orders.slice(0, 5).map(o => <li key={o.id}><a href={`#order-${o.id}`}><span><b>{o.title}</b><span>{o.brandName}</span></span><span className="num">{L.inr(o.amount)}</span></a></li>)}</ul> : <p className="muted">No orders yet.</p>}
@@ -387,7 +433,7 @@ function BrandView({ id }) {
           {reps.length ? <section className="acc-sec" aria-labelledby="accRepB"><h2 className="t-h2" id="accRepB">Reports</h2>
             <ul className="acc-reps">{reps.map(x => <li key={x.id}><a href={`#report-${x.id}`}><span className="acc-reps-t"><b>{x.reason}</b><span>{[x.target, `by ${x.by}`, L.ago(x.at)].filter(Boolean).join(' · ')}</span></span><RepStatus r={x} /></a></li>)}</ul></section> : null}
         </div>
-        <div className="acc-col acc-col--side"><Security kind="brand" a={b} after={after} /><History a={b} bump={bump} /></div>
+        <div className="acc-col acc-col--side"><Verification kind="brand" a={b} v={v} after={() => { after(); vr.reload(); }} /><Security kind="brand" a={b} after={after} /><History a={b} bump={bump} /></div>
       </div>
     </div>
   );
