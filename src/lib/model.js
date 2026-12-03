@@ -198,8 +198,12 @@ export function toVerification(src, acc = null) {
   const BL = { address: str(pick(addr(bill.address), bill.line1 && addr(bill), sv(bill.billingAddress))), email: str(pick(bill.email, bill.billingEmail, bill.accountsEmail)) };
   const kind = /brand/.test(lc(pick(v.kind, v.accountType, v.role, u.role, v.brand ? 'brand' : ''))) ? 'brand' : 'creator';
   const raw = lc(pick(v.status, k.status, v.kycStatus));
+  /* the backend stores "Ask for more info" as status "rejected" with the steps it reopened: show it as an info request */
+  const asked = [v.requestedItems, v.requestItems, v.infoRequested, v.requestedSteps, v.reopenedSteps, k.requestedItems, k.reopenedSteps]
+    .some(x => (Array.isArray(x) ? x.length > 0 : obj(x) ? Object.keys(x).length > 0 : false));
+  const st = VST[raw] === 'rejected' && asked ? 'info' : VST[raw] || (raw ? raw : 'pending');
   return {
-    id: str(v.id), kind, status: VST[raw] || (raw ? raw : 'pending'), rawStatus: raw,
+    id: str(v.id), kind, status: st, rawStatus: raw,
     account: str(pick(v.account, v.profileId, v.creatorId, v.brandId, u.id)), userId: str(pick(v.userId, u.userId, userIdOf(v))),
     name: str(pick(v.name, v.fullName, v.displayName, v.brandName, u.brandName, u.displayName, u.fullName, u.name, u.email, v.email, 'Unnamed account')),
     email: str(pick(v.email, u.email)), submitted: str(pick(v.submitted, v.submittedAt, k.submittedAt, v.createdAt)), slaDueAt: str(pick(v.slaDueAt, v.dueAt)),
