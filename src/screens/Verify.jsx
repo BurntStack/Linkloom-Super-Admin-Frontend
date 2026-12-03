@@ -52,6 +52,25 @@ const sla = v => {
   return left < 0 ? { k: 'over', t: 'Over SLA by ' + t, cls: 'pill-err', ic: 'alert' } : left < 6 ? { k: 'soon', t: 'Due in ' + t, cls: 'pill-warn', ic: 'clock' } : { k: 'ok', t: 'Due in ' + t, cls: 'pill-paper', ic: 'clock' };
 };
 const NOT_SENT = n => ({ k: n.toLowerCase(), n, ok: 'warn', t: 'Not sent by the API' });
+/* a brand's PAN: the KYC step's, or the company PAN from the business details. A PAN that contradicts a given GSTIN is flagged. */
+function brandPan(v) {
+  const b = v.business || {}, P = v.pan;
+  if (!P && !b.pan) return null;
+  if (b.pan && b.gstin && !/[•*]/.test(b.pan)) return b.panFromGstin || b.gstin.slice(2, 12) === b.pan ? { ok: 'ok', t: 'Matches the GSTIN' } : { ok: 'warn', t: 'Does not match the GSTIN' };
+  if (P && P.match === 'mismatch') return { ok: 'warn', t: 'Name check failed' };
+  return { ok: 'ok', t: P && P.name ? P.name : 'Submitted' };
+}
+/* a brand's refund account may be in the company's name or the signing person's: either is fine */
+function brandHolder(v) {
+  const bk = v.bank || {}, d = v.id_doc || {};
+  if (bk.match === 'ok') return { k: 'ok', t: 'Holder matches' };
+  if (!bk.holder) return { k: bk.done ? 'ok' : 'warn', t: bk.done ? 'Submitted' : 'Holder not given' };
+  const names = [d.name, v.pan && v.pan.name, v.business && v.business.legal, v.name].filter(Boolean);
+  const m = names.map(n => nameMatch(n, bk.holder));
+  if (m.some(x => x.k === 'ok')) return { k: 'ok', t: 'Holder matches' };
+  if (m.some(x => x.k === 'close')) return { k: 'close', t: 'Holder name is close' };
+  return { k: 'warn', t: names.length ? `Held by “${bk.holder}”` : 'Submitted' };
+}
 function checks(v) {
   const out = [];
   if (v.kind === 'creator') {
@@ -67,14 +86,22 @@ function checks(v) {
     const unl = v.socials.filter(x => !x.linked);
     out.push({ k: 'soc', n: 'Socials', ok: !v.socials.length ? 'warn' : unl.length ? 'warn' : 'ok', t: !v.socials.length ? 'None sent' : unl.length ? `${unl.length} not linked by login` : `${v.socials.length} linked by login` });
   } else {
-    const b = v.business || {}, p = v.person || {}, bill = v.billing || {};
-    out.push({ k: 'gst', n: 'GSTIN', ok: b.gstin && /active/i.test(b.gstinStatus || 'active') ? 'ok' : 'bad', t: b.gstin ? [b.gstinStatus || 'Given', gstState(b.gstin)].filter(Boolean).join(' · ') : 'Not provided' });
-    out.push({ k: 'pan', n: 'Company PAN', ok: b.pan && (b.panFromGstin || (b.gstin && b.gstin.slice(2, 12) === b.pan)) ? 'ok' : 'bad', t: b.pan ? (b.panFromGstin || (b.gstin && b.gstin.slice(2, 12) === b.pan) ? 'Matches the GSTIN' : 'Does not match the GSTIN') : 'Not provided' });
-    out.push({ k: 'cin', n: 'CIN', ok: b.cin ? 'ok' : 'warn', t: b.cin ? 'Registered company' : 'Not provided' });
-    out.push({ k: 'per', n: 'Authorised person', ok: p.name && p.name !== '—' ? 'ok' : 'bad', t: p.name && p.name !== '—' ? [p.name, p.designation].filter(Boolean).join(', ') : 'Not named' });
+    /* The brand app asks brands for the same three steps as creators (PAN, ID document, bank account: see the brand
+       app's kyc.jsx), then a manual review. GSTIN, CIN, the authorised person and billing are shown when the API
+       sends them, but the brand app does not collect them, so their absence is never a failed check. */
+    const b = v.business || {}, p = v.person || {}, bill = v.billing || {}, d = v.id_doc, age = d ? ageFrom(d.dob) : null;
+    const pn = brandPan(v);
+    out.push(pn ? { k: 'pan', n: 'PAN', ok: pn.ok, t: pn.t } : { k: 'pan', n: 'PAN', ok: 'bad', t: 'Not provided' });
+    if (d) out.push({ k: 'id', n: 'ID', ok: (age != null && age < 18) || d.match === 'under18' || d.match === 'mismatch' ? 'bad' : 'ok', t: (age != null && age < 18) || d.match === 'under18' ? `Under 18${age != null ? ` (age ${age})` : ''}` : [d.type, d.name].filter(Boolean).join(' · ') || 'Submitted' });
+    else out.push({ k: 'id', n: 'ID', ok: 'bad', t: 'Not provided' });
+    if (v.bank) { const bh = brandHolder(v); out.push({ k: 'bank', n: v.bank.kind === 'UPI' ? 'UPI' : 'Bank', ok: bh.k === 'ok' ? 'ok' : 'warn', t: bh.t }); }
+    else out.push({ k: 'bank', n: 'Bank', ok: 'bad', t: 'Not provided' });
     const mail = p.mail || v.email;
-    out.push({ k: 'mail', n: 'Business mail', ok: mail && p.mailVerified !== false && !freeMail(mail) ? 'ok' : 'bad', t: freeMail(mail) ? 'Free mail, not a company domain' : p.mailVerified ? 'Verified' : p.mailVerified === false ? 'Not verified' : mail ? 'Given' : 'Not provided' });
-    out.push({ k: 'bill', n: 'Billing', ok: bill.address ? 'ok' : 'warn', t: bill.address ? 'Address on file' : 'Missing' });
+    if (mail) out.push({ k: 'mail', n: 'Email', ok: p.mailVerified === false ? 'warn' : 'ok', t: p.mailVerified === false ? 'Not verified' : freeMail(mail) ? 'Personal mailbox' : p.mailVerified ? 'Verified' : 'Given' });
+    if (b.gstin) out.push({ k: 'gst', n: 'GSTIN', ok: !b.gstinStatus || /active/i.test(b.gstinStatus) ? 'ok' : 'warn', t: [b.gstinStatus || 'Given', gstState(b.gstin)].filter(Boolean).join(' · ') });
+    if (b.cin) out.push({ k: 'cin', n: 'CIN', ok: 'ok', t: 'Registered company' });
+    if (p.name && p.name !== '—') out.push({ k: 'per', n: 'Authorised person', ok: 'ok', t: [p.name, p.designation].filter(Boolean).join(', ') });
+    if (bill.address) out.push({ k: 'bill', n: 'Billing', ok: 'ok', t: 'Address on file' });
   }
   /* the backend's own automated checks that block approval */
   v.checks.forEach((c, i) => { const s = str(pick(c.status, c.result)).toLowerCase(); if (c.blocking && !/pass|ok|match|clear/.test(s)) out.push({ k: 'api' + i, n: str(pick(c.label, c.name, c.key, 'Check')), ok: 'bad', t: str(pick(c.message, c.detail, 'Blocks approval')), api: true }); });
@@ -89,9 +116,15 @@ function problems(v) {
     if (v.bank && v.bank.match && v.bank.match !== 'ok') { const bm = nameMatch(d.name, v.bank.holder); p.push({ block: bm.k === 'bad', h: bm.k === 'close' ? 'Payout holder name is close, not exact' : 'Payout account belongs to someone else', d: bm.k === 'close' ? `The account is in the name “${v.bank.holder}”; the ID reads “${d.name}”. ${v.note ? v.note + '. ' : ''}Usually fine; ask for a bank letter if unsure.` : `The ${v.bank.kind === 'UPI' ? 'UPI ID' : 'account'} is held by “${v.bank.holder}”. Payouts must go to the creator’s own account.` }); }
     if (v.socials.some(x => !x.linked)) p.push({ block: false, h: 'Instagram not linked by login', d: 'Follower numbers are self-reported until they connect the account.' });
   } else {
-    const b = v.business || {}, per = v.person || {}, mail = per.mail || v.email;
-    if (!b.gstin && !b.legal) p.push({ block: true, soft: true, h: 'No business details at all', d: 'No legal name, GSTIN, PAN or CIN, and no named person. Ask for them, or reject if the account looks like a scam.' });
-    if (mail && (freeMail(mail) || per.mailVerified === false)) p.push({ block: true, soft: true, h: 'Business mail is not a company address', d: `${mail} is ${freeMail(mail) ? 'a free mailbox' : 'not a company domain'}${per.mailVerified === false ? ' and is not verified' : ''}.` });
+    const b = v.business || {}, per = v.person || {}, mail = per.mail || v.email, d = v.id_doc || {}, age = ageFrom(d.dob);
+    /* what the brand app asks for: PAN, ID document, bank account */
+    const missing = [!brandPan(v) && 'PAN', !v.id_doc && 'ID document', !v.bank && 'bank account'].filter(Boolean);
+    if (missing.length === 3 && !b.gstin && !b.legal) p.push({ block: true, soft: true, h: 'Nothing submitted yet', d: 'No PAN, ID document or bank account came with this request. Ask for them, or reject if the account looks like a scam.' });
+    else if (missing.length) p.push({ block: true, soft: true, s: `Missing ${missing.join(', ')}`, h: `Missing: ${missing.join(', ')}`, d: `The brand has not finished ${missing.length > 1 ? 'these steps' : 'this step'}. Ask for ${missing.length > 1 ? 'them' : 'it'}, or approve anyway as Super admin with a note.` });
+    if ((age != null && age < 18) || d.match === 'under18') p.push({ block: true, h: `Under 18: the person signing up is ${age != null ? age : 'under 18'}`, d: 'Linkloom accounts are 18+. The person signing up for a brand must be an adult. Reject it or ask for another signatory.' });
+    if (v.bank && v.bank.holder && brandHolder(v).k === 'warn') p.push({ block: false, h: 'Check who holds the refund account', d: `The account is in the name “${v.bank.holder}”, which matches neither the ID${b.legal ? ', the legal name' : ''} nor the brand name. Refunds from escrow go here.` });
+    if (mail && per.mailVerified === false) p.push({ block: false, h: 'Email not verified', d: `${mail} has not been confirmed by link.` });
+    if (b.gstin && b.gstinStatus && !/active/i.test(b.gstinStatus)) p.push({ block: false, h: `GSTIN is ${b.gstinStatus.toLowerCase()}`, d: 'The GST portal does not show it as active. GSTIN is optional, so this alone does not stop approval.' });
     const acc = v.raw.brand && typeof v.raw.brand === 'object' ? toBrand(v.raw.brand) : null;
     if (acc && acc.reports) p.push({ block: false, h: `${acc.reports} open reports on this brand`, d: `Its campaigns are reported in moderation.${acc.postsLast30 != null ? ` Posted ${acc.postsLast30} campaigns in the last 30 days.` : ''}`, go: '#brand-' + acc.id });
   }
@@ -114,7 +147,7 @@ function Row({ v }) {
         <Av kind={v.kind} name={v.name} src={photoOf(v.raw) || photoOf(v.raw && (v.raw.creator || v.raw.brand || v.raw.profile))} />
         <span className="vfy-row-id"><b>{v.name}</b><span><Kind k={v.kind} /><span className="num">{v.submitted ? `Sent ${L.ago(v.submitted)}` : v.email}</span></span></span>
         <ul className="vfy-sigs" aria-label="Checks">{c.filter(x => !x.api).map(x => <Sig c={x} key={x.k} />)}</ul>
-        <span className="vfy-row-flag">{!pending ? <Pill st={v.status} /> : pr.length ? <span className="vfy-flag"><Icon n="alert" />{pr[0].h.replace(/:.*/, '')}</span> : bad ? <span className="vfy-flag"><Icon n="alert" />{`${bad} check${bad > 1 ? 's' : ''} failed`}</span> : <span className="vfy-clear"><Icon n="check" />All checks clear</span>}</span>
+        <span className="vfy-row-flag">{!pending ? <Pill st={v.status} /> : pr.length ? <span className="vfy-flag"><Icon n="alert" />{pr[0].s || pr[0].h.replace(/:.*/, '')}</span> : bad ? <span className="vfy-flag"><Icon n="alert" />{`${bad} check${bad > 1 ? 's' : ''} failed`}</span> : <span className="vfy-clear"><Icon n="check" />All checks clear</span>}</span>
         <span className="vfy-row-sla">{pending ? <span className={`pill ${sl.cls}`}><Icon n={sl.ic} />{sl.t}</span> : <span className="t-cap muted">{[v.decidedBy, v.decidedAt && L.ago(v.decidedAt)].filter(Boolean).join(' · ')}</span>}</span>
         <span className="vfy-row-go"><Icon n="chevron" /></span>
       </a></li>
@@ -196,18 +229,30 @@ function BrandBody({ v }) {
   const cinT = cin ? `${cin[0] === 'U' ? 'Unlisted' : 'Listed'} · ${cin.slice(12, 15) === 'PTC' ? 'private limited' : 'company'} · incorporated ${cin.slice(8, 12)}` : '';
   const dom = (mail || '').split('@')[1] || '', bdom = (bill.email || '').split('@')[1] || '';
   const panOk = b.pan && (b.panFromGstin || (g && g.slice(2, 12) === b.pan));
+  const d = v.id_doc || {}, age = ageFrom(d.dob), pan = v.pan || {}, bank = v.bank || {}, bh = brandHolder(v);
+  const hasBiz = !!(b.legal || g || b.pan || cin), hasPer = !!((p.name && p.name !== '—') || p.designation);
   return <>
-    <Card id="vfyBiz" ic="brief" title="Business">
-      <Kvs rows={[['Legal name', b.legal || <None />],
-        ['GSTIN', g ? <Mono t={g} /> : <None />, g ? (/active/i.test(b.gstinStatus || '') ? ok(`Active on the GST portal${gstState(g) ? ' · ' + gstState(g) : ''}`) : b.gstinStatus ? bad(b.gstinStatus) : warn('Status not checked')) : bad('Missing')],
-        ['Company PAN', b.pan ? <Mono t={mask(b.pan)} /> : <None />, b.pan ? (panOk ? ok('Same as characters 3 to 12 of the GSTIN') : bad('Does not match the GSTIN')) : bad('Missing')],
-        ['CIN', cin ? <Mono t={cin} /> : <None />, cin ? ok(cinT) : warn('Needed for companies; LLPs give an LLPIN')]]} /></Card>
-    <Card id="vfyPer" ic="user" title="Authorised person">
-      <Kvs rows={[['Name', p.name && p.name !== '—' ? p.name : <None t="Not named" />], ['Designation', p.designation && p.designation !== '—' ? p.designation : <None t="—" />],
-        ['Business mail', mail || <None />, !mail ? null : freeMail(mail) ? bad('Free mailbox') : p.mailVerified ? ok('Verified by link') : p.mailVerified === false ? bad('Not verified') : null]]} /></Card>
-    <Card id="vfyBill" ic="wallet" title="Billing">
-      <Kvs rows={[['Address', bill.address || <None />], ['Invoices to', bill.email || <None />, bill.email ? (bdom === dom ? ok('Same domain as the person') : warn('Different domain')) : null]]} />
-      <p className="vfy-note">Brands pay the agreed price into escrow. No platform fee; GST on invoices as per confirmed rules.</p></Card>
+    {/* the three steps the brand app asks for */}
+    <Card id="vfyPan" ic="file" title="PAN">
+      <Kvs rows={[['PAN', pan.masked ? <Mono t={pan.masked} /> : b.pan ? <Mono t={mask(b.pan)} /> : <None />], ['Name on PAN', pan.name || <None />],
+        g && b.pan ? ['Matches GSTIN', panOk ? 'Yes' : 'No', panOk ? ok('Same as characters 3 to 12 of the GSTIN') : warn('Does not match the GSTIN')] : null]} /></Card>
+    <Card id="vfyId" ic="user" title="ID of the person signing up">
+      {v.id_doc ? <Kvs rows={[['Document', d.type || <None />], ['Number', d.masked ? <Mono t={d.masked} /> : <None />], ['Name on ID', d.name || <None />],
+        ['Date of birth', d.dob ? L.fmtDate(d.dob, { year: true }) : <None />, age == null ? (d.match === 'under18' ? bad('Under 18') : null) : age >= 18 ? ok(`Age ${age}`) : bad(`Age ${age}, under 18`)]]} /> : <p className="muted">No ID document came with this request.</p>}</Card>
+    <Card id="vfyBank" ic="wallet" title="Bank account for refunds">
+      {v.bank ? <Kvs rows={[[bank.kind === 'UPI' ? 'UPI ID' : 'Account', bank.masked ? <Mono t={bank.masked} /> : <None />], bank.ifsc ? ['IFSC', <Mono t={bank.ifsc} />] : null,
+        ['Account holder', bank.holder || <None />, bank.holder ? (bh.k === 'ok' ? ok(bh.t) : warn(bh.t)) : null]]} /> : <p className="muted">No bank account came with this request.</p>}
+      <p className="vfy-note">Refunds from escrow are sent here. Full numbers stay encrypted; only the last digits are shown.</p></Card>
+    <Card id="vfyPer" ic="user" title="Contact">
+      <Kvs rows={[hasPer ? ['Name', p.name && p.name !== '—' ? p.name : <None t="Not named" />] : null, p.designation && p.designation !== '—' ? ['Designation', p.designation] : null,
+        ['Email', mail || <None />, !mail ? null : p.mailVerified ? ok('Verified by link') : p.mailVerified === false ? warn('Not verified') : freeMail(mail) ? warn('Personal mailbox') : null]]} /></Card>
+    {/* extra business details, only when the API sends them (the brand app does not ask for them) */}
+    {hasBiz ? <Card id="vfyBiz" ic="brief" title="Business">
+      <Kvs rows={[b.legal ? ['Legal name', b.legal] : null,
+        g ? ['GSTIN', <Mono t={g} />, /active/i.test(b.gstinStatus || '') ? ok(`Active on the GST portal${gstState(g) ? ' · ' + gstState(g) : ''}`) : b.gstinStatus ? warn(b.gstinStatus) : warn('Status not checked')] : null,
+        cin ? ['CIN', <Mono t={cin} />, ok(cinT)] : null]} /></Card> : null}
+    {bill.address || bill.email ? <Card id="vfyBill" ic="wallet" title="Billing">
+      <Kvs rows={[['Address', bill.address || <None />], ['Invoices to', bill.email || <None />, bill.email ? (bdom === dom ? ok('Same domain as the contact') : warn('Different domain')) : null]]} /></Card> : null}
   </>;
 }
 
@@ -262,7 +307,7 @@ function AllFields({ v }) {
 
 const ITEMS = {
   creator: [['id', 'A clearer photo of the ID, both sides'], ['pan', 'PAN card photo'], ['bank', 'Payout account in their own name (bank letter or cancelled cheque)'], ['selfie', 'A new selfie in good light'], ['soc', 'Connect Instagram or YouTube by login']],
-  brand: [['gst', 'GSTIN and the GST registration certificate'], ['pan', 'Company PAN'], ['cin', 'Certificate of incorporation (CIN or LLPIN)'], ['per', 'Name and designation of the authorised person, with a board or partner letter'], ['mail', 'A work email on the company domain'], ['bill', 'Billing address and accounts email']]
+  brand: [['pan', 'PAN (the company’s, or your own if you are a sole proprietor)'], ['id', 'ID document of the person signing up'], ['bank', 'Bank account for refunds, in the business’s or your own name'], ['gst', 'GSTIN and the GST registration certificate'], ['cin', 'Certificate of incorporation (CIN or LLPIN)'], ['per', 'Name and designation of the authorised person, with a board or partner letter'], ['mail', 'A work email on the company domain'], ['bill', 'Billing address and accounts email']]
 };
 const KEYMAP = { id: 'id', pan: 'pan', bank: 'bank', face: 'selfie', soc: 'soc', gst: 'gst', cin: 'cin', per: 'per', mail: 'mail', bill: 'bill' };
 
@@ -302,7 +347,7 @@ function Detail({ id }) {
   const after = () => { refreshCounts(); r.reload(); nx.reload(); };
   const sum = <ul className="adm-sum">{c.map(x => <li className={`is-${x.ok}`} key={x.k}><Icon n={sigIc(x.ok)} /><b>{x.n}</b><span>{x.t}</span></li>)}</ul>;
 
-  const softWhy = soft.map(x => x.h.replace(/:.*/, '').toLowerCase()).join('; ');
+  const softWhy = soft.map(x => x.h.toLowerCase()).join('; ');
   const approve = () => override ? confirm({
     title: `Approve ${v.name} anyway`, cta: 'Approve anyway', danger: true,
     lead: <p>{`Approving without: ${softWhy}. ${v.name} can post campaigns and fund escrow once approved. Say why in the note; it is kept in the audit log.`}</p>,
@@ -312,14 +357,14 @@ function Detail({ id }) {
     title: `Approve ${v.name}`, cta: 'Approve and notify',
     lead: <p>{v.kind === 'creator' ? `${first} can bid and get paid once approved. Brands see a verified tick; KYC details stay private.` : `${v.name} can post campaigns and fund escrow once approved.`}</p>,
     summary: sum, placeholder: 'For example: all documents match',
-    note: c.every(x => x.ok === 'ok') ? (v.kind === 'creator' ? 'ID, PAN, payout and socials match' : 'GSTIN active, PAN and CIN match, mail verified') : '',
+    note: c.every(x => x.ok === 'ok') ? (v.kind === 'creator' ? 'ID, PAN, payout and socials match' : 'PAN, ID and bank account match') : '',
     run: ({ note }) => api.approveVerification(v.id, { note }), toast: 'Approved · Logged to audit', done: after
   });
   const reject = () => confirm({
     title: `Reject ${v.name}`, cta: 'Reject request', danger: true,
     lead: <p>{`${first} is told the reason and can apply again${v.kind === 'creator' && age != null && age < 18 ? ' after turning 18' : ' with new documents'}. Nothing is deleted.`}</p>,
-    reasons: v.kind === 'creator' ? ['Under 18', 'Payout account is not theirs', 'Documents do not match', 'Edited or fake document', 'Duplicate account'] : ['No business details', 'GSTIN inactive or not theirs', 'Not a real business', 'Suspected scam'],
-    preset: v.kind === 'creator' && ((age != null && age < 18) || (v.id_doc && v.id_doc.match === 'under18')) ? 'Under 18' : v.kind === 'brand' && !(v.business && v.business.gstin) ? 'No business details' : '',
+    reasons: v.kind === 'creator' ? ['Under 18', 'Payout account is not theirs', 'Documents do not match', 'Edited or fake document', 'Duplicate account'] : ['Documents do not match', 'Under 18', 'Edited or fake document', 'Not a real business', 'Suspected scam'],
+    preset: v.kind === 'creator' && ((age != null && age < 18) || (v.id_doc && v.id_doc.match === 'under18')) ? 'Under 18' : v.kind === 'brand' && ((age != null && age < 18) || (v.id_doc && v.id_doc.match === 'under18')) ? 'Under 18' : '',
     summary: sum,
     run: ({ reason, note }) => api.rejectVerification(v.id, { reason: reason === 'Other' ? note : reason, note }), toast: 'Rejected · Logged to audit', done: after
   });
@@ -359,7 +404,7 @@ function Detail({ id }) {
       <div className="vfy-cards">{v.kind === 'creator' ? <CreatorBody v={v} /> : <BrandBody v={v} />}<Images v={v} /><Docs v={v} reload={d => r.set(d)} /><AllFields v={v} /></div>
       {pending ? <div className="vfy-dock" role="region" aria-label="Decision">
         <p className="vfy-dock-t">{!can('verify') ? <><Icon n="lock" /><span>Deciding needs the Super admin or Trust &amp; safety role.</span></>
-          : block ? <><Icon n="alert" /><span>{`Approve is off: ${(hard[0] || soft[0]).h.replace(/:.*/, '').toLowerCase()}.${!hard.length ? ' Only a Super admin can approve past this.' : ''}`}</span></>
+          : block ? <><Icon n="alert" /><span>{`Approve is off: ${(hard[0] ? hard[0].h.replace(/:.*/, '') : soft[0].s || soft[0].h).toLowerCase()}.${!hard.length ? ' Only a Super admin can approve past this.' : ''}`}</span></>
           : override ? <><Icon n="alert" /><span>{`Missing: ${softWhy}. You can still approve as Super admin; say why in the note.`}</span></>
           : <><Icon n="shield" /><span>Your decision is logged and the applicant is told by SMS and email.</span></>}</p>
         <div className="vfy-dock-b">
