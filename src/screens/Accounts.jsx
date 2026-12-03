@@ -184,6 +184,13 @@ function Security({ kind, a, after }) {
   const why = ({ reason, note }) => (reason === 'Other' ? note : reason + (note ? ': ' + note : ''));
   const done = v => () => { if (v != null) justSet[a.userId] = v; after(); sess.reload(); };
 
+  const deleteUser = () => confirm({
+    title: `Delete ${a.name}?`, cta: 'Delete user', danger: true,
+    lead: <p>This permanently deletes the {kind} account for {a.name} (user ID {a.userId}).</p>,
+    reasons: ['User requested deletion', 'Duplicate account'],
+    run: o => api.deleteUser(a.userId, { reason: why(o) }),
+    toast: 'User deleted', done: () => { window.location.hash = 'accounts'; }
+  });
   const suspend = () => confirm({
     title: `Suspend ${a.name}`, cta: 'Suspend account', danger: true,
     lead: <p>{kind === 'brand' ? 'Campaigns are hidden, no new hires can start, and money in escrow stays held until each order is settled.' : `${first} cannot bid or be hired. Live orders and money in escrow are not touched; settle them in Orders.`}</p>,
@@ -220,6 +227,7 @@ function Security({ kind, a, after }) {
       {noUid ? <p className="err">The API did not send this account's user id, so account actions are off.</p> : null}
       {s ? <Lq className="lq-s lq-sm" onClick={reactivate} disabled={off}><Icon n="refund" className="ic" />Reactivate</Lq>
         : <Lq className="lq-ink lq-sm acc-susp" onClick={suspend} disabled={off}><Icon n="lock" className="ic" />Suspend account</Lq>}
+      {can('deleteUser') && <Lq className="lq-s lq-sm" onClick={deleteUser} disabled={noUid}>Delete user</Lq>}
       <div className="acc-sub"><p className="t-label">Password reset help</p>
         <p className="muted">{kind === 'brand' ? `Sends a reset link to ${mailMask(a.email) || 'their registered email'}. It expires in 30 minutes.` : `Sends ${first} a reset link${a.email ? ' at ' + mailMask(a.email) : ''}. It expires in 30 minutes and their old password works until they use it.`} Nobody at Linkloom sees or sets a password.</p>
         <Lq className="lq-s lq-sm" onClick={reset} disabled={off || s}><Icon n="send" className="ic" />Send reset link</Lq></div>

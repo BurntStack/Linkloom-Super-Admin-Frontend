@@ -3,7 +3,7 @@
    (account enforcement is /v1/admin/users/<user_id>/..., not /v1/admin/users/accounts/<user_id>/...).
    Money is integer paise everywhere. Writes that move money send an Idempotency-Key. */
 import { data } from './core.js';
-import { get, post, put, patch, page, download } from './api.js';
+import { request, get, post, put, patch, page, download } from './api.js';
 
 const A = '/v1/admin';
 const e = encodeURIComponent;
@@ -15,6 +15,7 @@ export const api = {
   updateCreator: (id, body) => patch(`${A}/users/creators/${e(id)}/`, body),
   brands: (q, cursor) => page(`${A}/users/brands/`, { query: q, cursor }),
   brand: id => get(`${A}/users/brands/${e(id)}/`),
+  deleteUser: (userId, body) => request(`${A}/users/${e(userId)}/`, { method: 'DELETE', body }),
   suspend: (userId, body) => post(`${A}/users/${e(userId)}/suspend/`, body),
   reactivate: (userId, body) => post(`${A}/users/${e(userId)}/reactivate/`, body),
   passwordReset: (userId, body = {}) => post(`${A}/users/${e(userId)}/password-reset/`, body),
@@ -103,6 +104,7 @@ const AREAS = {
   verifyOverride: ['super_admin'],                     // approving past missing brand details, with a note
   campaigns: ['super_admin', 'trust_safety'],
   moderation: ['super_admin', 'trust_safety'],
+  deleteUser: ['super_admin'],
   accounts: ['super_admin', 'trust_safety'],
   catalog: ['super_admin', 'trust_safety'],           // categories, featured order, badges and tags
   finance: ['super_admin', 'finance'],                 // reading orders, disputes, summaries, payouts
