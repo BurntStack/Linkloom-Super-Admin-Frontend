@@ -63,6 +63,15 @@ Each item: `id, title, body, kind (verify|report|dispute|bids|payment|campaign|a
 - Suspend `{ reason, note }`, reactivate `{ reason, note }`.
 - Audit log filter `targetId=<id>` for the account's "Admin history".
 
+### Delete a creator or brand account
+
+- Implement `DELETE /v1/admin/users/{userId}/` with a JSON body such as `{"reason":"User requested deletion"}`. Resolve the authenticated user's account-management role on the server and allow only `super_admin`. The path takes the target's user ID. Reject targets outside the creator and brand account types.
+- Return `204 No Content` once deletion is durably committed, existing sessions and refresh tokens can no longer access the account, and account queries exclude it. The current UI treats a successful response as completed deletion. Queue slow cleanup durably in the same transaction if needed.
+- Record the actor, target user ID, reason, and time in the audit log. Concurrent requests and retries after a lost response must produce one deletion and one audit event. Repeating an already committed deletion may return 204.
+- Use the existing JSON error envelope with a human-readable message. Return 400 for a missing reason, 401 for an unauthenticated caller, 403 for insufficient permission, 404 for an unknown user, and 409 if an open order or escrow obligation blocks deletion. Preserve transaction and audit history.
+- Measure the requested **under 10 ms** target from browser request dispatch to response receipt. Report server request duration separately, including authorization and database commit. As a proposed benchmark, report p50, p95 and p99 under representative load, with client region, concurrency and cold-start results. Network latency can exceed the target on its own.
+- Verify with disposable creator and brand accounts. Cover authorization failures, blocked deletion, duplicate submissions, session invalidation and read-after-delete. Include timing results with the backend implementation.
+
 ## 6. Marketplace / moderation
 - Campaign: `id, title, brand { id, name }, platform, budgetMin, budgetMax, bidCount, createdAt, closesAt, status (lifecycle), moderationStatus (pending_review|live|flagged|hidden|rejected|removed), flagCount, ruleBroken`.
 - Bid alert: `id, pattern, detail, risk (0-100), accounts, createdAt, status`.
