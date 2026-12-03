@@ -37,6 +37,11 @@ export const api = {
   /* an account with no verification request: remind it to verify, or approve it without documents (Super admin) */
   remindKyc: (userId, body) => post(`${A}/users/${e(userId)}/kyc/remind/`, body),
   approveAccount: (userId, body) => post(`${A}/users/${e(userId)}/kyc/approve/`, body),
+  /* the public profiles brands and creators see (followers, platforms, packages, about): the admin records leave much
+     of this out, so the account pages fill gaps from here */
+  publicCreator: id => get(`/v1/creators/${e(id)}/`),
+  publicCreators: () => page('/v1/creators/', { limit: 100 }),
+  publicBrand: id => get(`/v1/brands/${e(id)}/`),
 
   /* D. campaign moderation */
   campaigns: (q, cursor) => page(`${A}/campaigns/`, { query: q, cursor }),

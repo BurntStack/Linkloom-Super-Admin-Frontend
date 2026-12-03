@@ -14,6 +14,7 @@ import L, { data } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
 import { useRerender } from '../lib/hooks.js';
 import { api, can, whoCan, str, pick, num, arr, label, nameOf } from '../lib/admin.js';
+import { paise } from '../lib/api.js';
 import { toCreator, toBrand, toReport, toOrder, toCampaign, toAudit, toSession, toCategory, toVerification, auditLabel } from '../lib/model.js';
 import { mailMask, mask, freeMail, gstState } from './Verify.jsx';
 import Av, { photoOf } from '../components/Av.jsx';
@@ -57,7 +58,10 @@ function List() {
   const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
   const query = Object.assign({ q: u.q, status: u.status === 'all' ? '' : u.status }, ...fs.map(f => f[3]));
   const p = usePaged(isC ? api.creators : api.brands, { tab: u.tab, ...query });
-  const all = p.rows.map(isC ? toCreator : toBrand);
+  const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
+  const pubBy = Object.fromEntries(arr(pub.data).map(x => [str(x.id), x]));
+  /* the public list knows followers, handles and city for creators brands can see: fill the gaps from it */
+  const all = p.rows.map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
   /* the same filters again here, in case the backend ignores one */
   const rows = all.filter(a => (u.status === 'all' || (u.status === 'suspended') === susp(a)) && fs.every(f => f[2](a)));
   const total = num(p.meta && pick(p.meta.total, p.meta.count));
@@ -231,6 +235,11 @@ const back = <a className="btn-q acc-back" href="#accounts"><Icon n="back" />Acc
 const RepStatus = ({ r }) => <span className={`pill ${r.status === 'open' ? 'pill-warn' : 'pill-paper'}`}>{r.status === 'open' ? <><Icon n="flag" />Open</> : r.status === 'actioned' ? <><Icon n="check" />{r.action || 'Actioned'}</> : 'Dismissed'}</span>;
 /* the record, with the profile merged in when the API nests it */
 const flatOf = d => (d && d.profile && typeof d.profile === 'object' ? { ...d, ...d.profile, user: d.user || d.profile.user } : d);
+/* the admin record, with every field it leaves empty filled from the public profile (which has followers, platforms,
+   packages, languages, ...). What the admin record says wins. */
+const blank = v => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+const fill = (a, p) => { if (!p || typeof p !== 'object') return a; const o = { ...a }; for (const [k, v] of Object.entries(p)) if (blank(o[k]) && !blank(v)) o[k] = v; return o; };
+const withPublic = (rec, pub) => Promise.all([rec.then(flatOf), pub.catch(() => null)]).then(([a, p]) => fill(a, flatOf(p)));
 const kycReq = (kind, id) => api.verifications({ status: 'pending', kind }).then(p => p.rows.map(toVerification).find(v => v.account === id)).catch(() => null);
 
 /* ---------- what the creator filled in ----------
@@ -247,13 +256,16 @@ function platformsOf(r) {
     if (p == null || p === '' || p === false) return;
     const o = typeof p === 'object' ? p : { handle: p };
     const k = lc(pick(o.platform, o.type, o.name, key));
-    if (!k || out.some(x => x.k === k)) return;
+    if (!k) return;
     const handle = str(pick(o.handle, o.username, o.userName));
     const url = str(pick(o.url, o.link, o.profileUrl, isUrl(handle) ? handle : null))
       || (handle && k === 'instagram' ? `https://www.instagram.com/${handle.replace(/^@/, '')}/` : handle && k === 'youtube' ? `https://www.youtube.com/${handle.startsWith('@') ? handle : '@' + handle}` : '');
-    out.push({ k, name: PLAT[k] || label(k), handle: isUrl(handle) ? '' : handle, url,
+    const now = { k, name: PLAT[k] || label(k), handle: isUrl(handle) ? '' : handle, url,
       followers: num(pick(o.followersCount, o.followers, o.followerCount, o.subscribers)), views: num(pick(o.avgViews, o.averageViews)),
-      er: num(pick(o.engagementRate, o.er)), verified: o.verified === true || o.isVerified === true });
+      er: num(pick(o.engagementRate, o.er)), verified: o.verified === true || o.isVerified === true };
+    /* the same platform can come twice (a bare handle, then the full record): keep what each one knows */
+    const had = out.find(x => x.k === k);
+    if (!had) out.push(now); else for (const [f, v] of Object.entries(now)) if (had[f] == null || had[f] === '' || had[f] === false) had[f] = v;
   };
   add('instagram', pick(r.instagram, r.instagramHandle));
   add('youtube', pick(r.youtube, r.youtubeHandle, r.youtubeChannel));
@@ -267,24 +279,26 @@ const listOf = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? 
 const SHOWN = new Set(['id', 'name', 'displayName', 'fullName', 'handle', 'username', 'email', 'phone', 'mobile', 'phoneNumber', 'bio', 'about', 'description',
   'city', 'location', 'region', 'state', 'country', 'primaryPlatform', 'categories', 'niches', 'tags', 'languages', 'dob', 'dateOfBirth', 'birthDate', 'gender',
   'upiId', 'upi', 'vpa', 'instagram', 'instagramHandle', 'youtube', 'youtubeHandle', 'youtubeChannel', 'platforms', 'socials', 'socialLinks', 'socialAccounts',
-  'packages', 'rateCard', 'startPrice', 'startingPrice', 'portfolio', 'portfolioLinks', 'workSamples', 'audienceGeo', 'audience', 'user', 'profile',
+  'packages', 'rateCard', 'startPrice', 'startingPrice', 'portfolio', 'portfolioLinks', 'workSamples', 'gallery', 'media', 'audienceGeo', 'audience', 'user', 'profile',
+  'avatarUrl', 'avatar_url', 'avatar', 'image', 'photo', 'photoUrl', 'profilePhoto', 'profileImage', 'slug', 'verified', 'reviewCount', 'rating', 'repliesWithin',
   'badges', 'featured', 'isFeatured', 'orders', 'abuseReports', 'reportList', 'adminHistory', 'auditTrail', 'history']);
 
 function Profile({ c }) {
   const r = c.raw || {}, u = (r.user && typeof r.user === 'object' ? r.user : {});
   const dob = str(pick(r.dob, r.dateOfBirth, r.birthDate)), age = dob ? ageOf(dob) : null;
   const plats = platformsOf(r);
-  const pkgs = [...arr(pick(r.packages, r.rateCard)), ...[pick(r.startPrice, r.startingPrice)].filter(x => x && typeof x === 'object')];
-  const prices = pkgs.filter(x => x.active !== false).map(x => num(pick(x.price, x.amount, x.rate))).filter(x => x != null && x > 0);
-  const startNum = pick([pick(r.startPrice, r.startingPrice)].find(x => x != null && typeof x !== 'object'), prices.length ? Math.min(...prices) : null);
-  const work = arr(pick(r.portfolio, r.portfolioLinks, r.workSamples)).map(x => (x && typeof x === 'object' ? { url: str(pick(x.url, x.link)), title: str(pick(x.title, x.name, x.caption, x.url, x.link)) } : { url: str(x), title: str(x) })).filter(x => x.url || x.title);
+  const sp = pick(r.startPrice, r.startingPrice), spPkg = sp && typeof sp === 'object' && (sp.title || sp.price != null);
+  const pkgs = [...arr(pick(r.packages, r.rateCard)), ...(spPkg && !arr(pick(r.packages, r.rateCard)).length ? [sp] : [])];
+  const prices = pkgs.filter(x => x.active !== false).map(x => paise(pick(x.price, x.amount, x.rate))).filter(x => x != null && x > 0);
+  const startNum = sp != null && sp !== '' && !spPkg ? paise(sp) : prices.length ? Math.min(...prices) : null;
+  const work = [...arr(pick(r.portfolio, r.portfolioLinks, r.workSamples)), ...arr(pick(r.gallery, r.media))].map(x => (x && typeof x === 'object' ? { url: str(pick(x.url, x.link, x.fileUrl, x.imageUrl)), title: str(pick(x.title, x.name, x.caption, x.fileName)) || 'Open' } : { url: str(x), title: str(x) })).filter(x => x.url || x.title);
   const geo = listOf(pick(r.audienceGeo, r.audience && r.audience.geo));
   const loc = r.location && typeof r.location === 'object' ? r.location : null;
   const city = loc ? [loc.city, pick(loc.state, loc.region), loc.country].filter(Boolean).join(', ') : str(pick(r.location, [r.city, pick(r.region, r.state)].filter(Boolean).join(', ')));
   const rows = [
     ['Display name', pick(r.displayName, r.name)],
     ['Full name', pick(r.fullName, u.fullName, u.name)],
-    ['Handle', pick(r.handle, r.username)],
+    ['Handle', pick(r.handle, r.username, c.handle)],
     ['Email', pick(r.email, u.email)],
     ['Phone', pick(r.phone, r.mobile, r.phoneNumber, u.phone, u.mobile, u.phoneNumber)],
     ['Location', [city, !loc && r.country].filter(Boolean).join(', ')],
@@ -296,6 +310,11 @@ function Profile({ c }) {
     ['UPI ID', pick(r.upiId, r.upi, r.vpa)],
     ['Starting price', startNum != null ? inr(startNum) : ''],
     ['Audience', geo.join(', ')],
+    ['Profile photo', photoOf(r) ? <a href={photoOf(r)} target="_blank" rel="noopener noreferrer">Open photo</a> : ''],
+    ['Public profile', r.slug ? str(r.slug) : ''],
+    ['Shown to brands as verified', r.verified === true ? 'Yes' : r.verified === false ? 'No' : ''],
+    ['Reviews', num(r.reviewCount) != null ? `${r.reviewCount}${num(r.rating) != null ? ` · rated ${num(r.rating).toFixed(1)}` : ''}` : ''],
+    ['Replies within', r.repliesWithin ? str(r.repliesWithin) : ''],
     ['Last active', c.lastActive ? when(c.lastActive) : '']
   ];
   const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !SHOWN.has(k)));
@@ -317,7 +336,7 @@ function Profile({ c }) {
         </div></li>)}</ul></> : null}
       {work.length ? <><h3 className="t-h3">Portfolio</h3>
         <ul className="acc-ord acc-plat">{work.map((x, i) => <li key={i}><div className="acc-plat-r"><span>{x.url && isUrl(x.url) ? <a href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a> : x.title}</span></div></li>)}</ul></> : null}
-      <details className="acc-all"><summary>Everything else on file</summary>
+      <details className="acc-all" open><summary>Everything else on file</summary>
         <Fields obj={rest} />
         <Lists obj={rest} />
       </details>
@@ -325,16 +344,70 @@ function Profile({ c }) {
   );
 }
 
+/* ---------- what the brand filled in ----------
+   PATCH /v1/brands/me/ takes name, website, industry, legalName, gstin, billingAddress, stateCode and the contact phone;
+   the logo is an upload. Shown with whatever else the brand and public records carry. */
+const BSHOWN = new Set(['id', 'name', 'brandName', 'companyName', 'about', 'bio', 'description', 'website', 'url', 'industry', 'category', 'contact', 'contactName', 'contactPerson',
+  'email', 'businessEmail', 'phone', 'mobile', 'contactPhone', 'location', 'city', 'state', 'region', 'country', 'billingAddress', 'address', 'stateCode',
+  'logo', 'logoUrl', 'avatarUrl', 'avatar', 'image', 'instagram', 'linkedin', 'socials', 'socialLinks', 'user', 'profile', 'company', 'business',
+  'legal', 'legalName', 'gstin', 'pan', 'panMasked', 'cin', 'mailVerified', 'emailVerified', 'isEmailVerified', 'campaigns', 'openBriefs', 'abuseReports', 'reportList',
+  'adminHistory', 'auditTrail', 'history']);
+function BrandProfile({ b }) {
+  const r = b.raw || {}, u = (r.user && typeof r.user === 'object' ? r.user : {}), co = (r.company && typeof r.company === 'object' ? r.company : r.business && typeof r.business === 'object' ? r.business : {});
+  const site = str(pick(r.website, r.url, co.website));
+  const href = site ? (isUrl(site) ? site : 'https://' + site) : '';
+  const loc = r.location && typeof r.location === 'object' ? r.location : null;
+  const where = loc ? [loc.city, pick(loc.state, loc.region), loc.country].filter(Boolean).join(', ') : str(pick(r.location, [pick(r.city, co.city), pick(r.state, r.region, co.state)].filter(Boolean).join(', ')));
+  const addr = pick(r.billingAddress, r.address, co.address);
+  const socials = [['Instagram', r.instagram], ['LinkedIn', r.linkedin], ...Object.entries(obj(pick(r.socials, r.socialLinks)) || {}).map(([k, v]) => [label(k), v])]
+    .map(([n, v]) => [n, str(v && typeof v === 'object' ? pick(v.url, v.handle) : v)]).filter(([, v]) => v);
+  const logo = photoOf(r);
+  const rows = [
+    ['Brand name', pick(r.name, r.brandName, r.companyName, co.name)],
+    ['Website', href ? <a href={href} target="_blank" rel="noopener noreferrer">{site}</a> : ''],
+    ['Industry', pick(r.industry, r.category, co.industry)],
+    ['Contact person', pick(r.contactName, r.contactPerson, typeof r.contact === 'string' ? r.contact : null, u.fullName, u.name)],
+    ['Contact email', pick(r.email, r.businessEmail, u.email)],
+    ['Phone', pick(r.phone, r.mobile, r.contactPhone, u.phone, u.mobile)],
+    ['Location', [where, !loc && r.country].filter(Boolean).join(', ')],
+    ['Billing address', addr && typeof addr === 'object' ? Object.values(addr).filter(x => x && typeof x !== 'object').join(', ') : addr],
+    ['GST state code', r.stateCode],
+    ['Logo', logo ? <a href={logo} target="_blank" rel="noopener noreferrer">Open logo</a> : ''],
+    ...socials.map(([n, v]) => [n, isUrl(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v])
+  ];
+  const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !BSHOWN.has(k)));
+  if (Object.keys(u).length) rest.account = u;
+  return (
+    <section className="acc-sec" aria-labelledby="accBProf"><h2 className="t-h2" id="accBProf">Profile</h2>
+      <p className="muted">What {b.name} filled in on Linkloom.</p>
+      {pick(r.about, r.bio, r.description) ? <p className="acc-bio">{str(pick(r.about, r.bio, r.description))}</p> : <p className="muted">No description yet.</p>}
+      <dl className="adm-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v != null && v !== '' ? v : <span className="muted">Not filled in</span>}</dd></div>)}</dl>
+      <details className="acc-all" open><summary>Everything else on file</summary>
+        <Fields obj={rest} />
+        <Lists obj={rest} />
+      </details>
+    </section>
+  );
+}
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
 /* ---------- creator detail ---------- */
 function CreatorView({ id }) {
   const root = useRef(null);
   const [bump, setBump] = useState(0);
-  const r = useLoad(() => api.creator(id).then(flatOf), [id]);
+  const r = useLoad(() => withPublic(api.creator(id), api.publicCreator(id)), [id]);
   const vr = useLoad(() => kycReq('creator', id), [id]);
   useLayoutEffect(() => { if (r.data && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-sec')]); }, [!!r.data]);
   if (r.err) return r.err.status === 404 ? <Missing kind="creator" /> : <div className="view-in">{back}<Failed err={r.err} retry={r.reload} what="This creator" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this creator" /></div>;
   const c = toCreator(r.data);
+  {
+    /* followers, engagement and handle from the platforms when the record has no totals */
+    const pp = platformsOf(c.raw), main = pp.find(x => x.k === lc(c.raw.primaryPlatform)) || pp[0];
+    if (!c.followers && pp.some(x => x.followers)) c.followers = pp.reduce((n, x) => n + (x.followers || 0), 0);
+    if (c.er == null && main && main.er != null) c.er = main.er;
+    if (!c.handle && main && main.handle) c.handle = '@' + main.handle.replace(/^@/, '');
+  }
   document.title = c.name + ' · Linkloom';
   ui().tab = 'creator';
   const s = susp(c), v = vr.data;
@@ -476,7 +549,7 @@ function Chart({ b, camps }) {
 function BrandView({ id }) {
   const root = useRef(null);
   const [bump, setBump] = useState(0);
-  const r = useLoad(() => api.brand(id).then(flatOf), [id]);
+  const r = useLoad(() => withPublic(api.brand(id), api.publicBrand(id)), [id]);
   const vr = useLoad(() => kycReq('brand', id), [id]);
   const cr = useLoad(() => (r.data && !arr(r.data.campaigns).length ? api.campaigns({ brandId: id, filter: 'all' }).then(p => p.rows).catch(() => []) : Promise.resolve(null)), [id, !!r.data]);
   useLayoutEffect(() => { if (r.data && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-sec')]); }, [!!r.data]);
@@ -508,6 +581,7 @@ function BrandView({ id }) {
       </dl>
       <div className="acc-grid">
         <div className="acc-col">
+          <BrandProfile b={b} />
           <section className="acc-sec" aria-labelledby="accPost"><h2 className="t-h2" id="accPost">Campaign posting</h2><Chart b={b} camps={camps} /></section>
           <section className="acc-sec" aria-labelledby="accCo"><h2 className="t-h2" id="accCo">Company</h2>
             <dl className="acc-kv">
