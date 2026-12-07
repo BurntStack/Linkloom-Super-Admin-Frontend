@@ -160,7 +160,7 @@ function Queue() {
   const u = ui();
   const r = useLoad(() => Promise.all([api.verifications({ status: 'pending' }), api.verifications({ status: 'decided' }).catch(() => api.verifications({}).catch(() => ({ rows: [] })))]), []);
   const all = r.data ? r.data[0].rows.map(toVerification) : [], meta = r.data ? r.data[0].meta || {} : {};
-  const done = r.data ? r.data[1].rows.map(toVerification).filter(v => v.status !== 'pending').slice(0, 20) : [];
+  const done = r.data ? r.data[1].rows.map(toVerification).filter(v => v.status !== 'pending') : [];
   const pend = all.filter(v => v.status === 'pending').sort((a, b) => leftH(a) - leftH(b));
   const mc = meta.counts || {};
   const cnt = k => { const m = mc[k]; const n = num(m && typeof m === 'object' ? pick(m.pending, m.total) : m); return n != null ? n : pend.filter(v => k === 'all' || v.kind === k).length; };
@@ -183,7 +183,8 @@ function Queue() {
         <section aria-labelledby="vfyQ"><h2 className="sr-only" id="vfyQ">Waiting</h2>
           <ol className="vfy-list no-anchor" id="vfyList">{P.length ? P.map(v => <Row v={v} key={v.id} />)
             : <li className="empty"><img src="assets/step-05-stamp.svg" width="160" height="117" alt="" /><p className="t-h3">Nothing waiting here</p><p className="muted">{`New ${u.tab === 'brand' ? 'brand ' : u.tab === 'creator' ? 'creator ' : ''}requests show up the minute they are sent.`}</p></li>}</ol></section>
-        {D.length ? <section className="vfy-done" aria-labelledby="vfyD"><h2 className="t-h3" id="vfyD">Decided</h2><ol className="vfy-list vfy-list--done">{D.map(v => <Row v={v} key={v.id} />)}</ol></section> : null}
+        {D.length ? <section className="vfy-done" aria-labelledby="vfyD"><h2 className="t-h3" id="vfyD">Decided <span className="vfy-seg-n num">{D.length}</span></h2>
+          <div className="vfy-done-box no-anchor" tabIndex={0} role="region" aria-labelledby="vfyD"><ol className="vfy-list vfy-list--done">{D.map(v => <Row v={v} key={v.id} />)}</ol></div></section> : null}
       </>}
     </div>
   );

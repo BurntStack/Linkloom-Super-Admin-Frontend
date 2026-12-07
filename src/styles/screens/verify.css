@@ -59,6 +59,11 @@
 .vfy-sig.is-bad .vfy-sig-i{box-shadow:inset 0 0 0 1.5px var(--ll-err-fg);color:var(--ll-err-fg)}
 .vfy-sig.is-bad .vfy-sig-n{color:var(--ll-err-fg);font-weight:600}
 .vfy-done{display:flex;flex-direction:column;gap:12px}
+/* decided history: its own scroll box, so the page stays put while you scroll it */
+.vfy-done-box{max-height:min(480px,60vh);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--ll-rule);border-radius:var(--r-md);background:var(--ll-white);padding:0 8px 0 16px;scrollbar-gutter:stable}
+.vfy-done-box:focus-visible{outline:2px solid var(--ll-violet);outline-offset:2px}
+.vfy-done-box>.vfy-list{border-top:0}
+.vfy-done-box .vfy-row:last-child{border-bottom:0}
 
 /* ---------- detail ---------- */
 .vfy-d{gap:32px;padding-bottom:24px}
