@@ -180,7 +180,10 @@ const CRow = ({ c }) => { const ig = instaOf(c.raw); return (
     <Av kind="creator" name={c.name} src={photoOf(c.raw)} />
     <span className="acc-id"><b>{c.name}</b><span>{[c.handle, c.city || c.email].filter(Boolean).join(' · ')}</span></span>
     <span className="acc-tags">{c.badges.map(b => <span className="acc-badge" key={b}><Icon n="verified" />{b}</span>)}{c.tags.slice(0, 2).map(t => <span className="pill pill-line" key={t}>{t}</span>)}{c.featured ? <span className="acc-feat"><Icon n="star" />Featured</span> : null}</span>
-    <span className="acc-n"><b className="t-money">{c.followers ? L.compact(c.followers) : '—'}</b><span>followers</span></span>
+    {(() => { const i = platOf(c.raw, 'instagram'), y = platOf(c.raw, 'youtube');
+      return (i && i.followers != null) || (y && y.followers != null)
+        ? <span className="acc-n acc-n2"><span title="Instagram followers"><Icon n="ig" /><b className="num">{fol(i)}</b></span><span title="YouTube subscribers"><Icon n="yt" /><b className="num">{fol(y)}</b></span></span>
+        : <span className="acc-n"><b className="t-money">{c.followers ? L.compact(c.followers) : '—'}</b><span>followers</span></span>; })()}
     <span className="acc-k"><KycPill k={c.kyc} />{c.reports ? <span className="acc-rep"><Icon n="flag" />{c.reports} report{c.reports > 1 ? 's' : ''}</span> : null}</span>
     <span className="acc-s"><StPill a={c} /></span><span className="acc-go"><Icon n="chevron" /></span></a>
     {ig ? <a className="acc-ig" href={ig.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s Instagram${ig.handle ? ' ' + ig.handle : ''} in a new tab`} title={`Instagram${ig.handle ? ' · ' + ig.handle : ''}`}><Icon n="ig" /></a> : <span className="acc-ig acc-ig--none" aria-hidden="true" />}</li>
@@ -365,6 +368,9 @@ function platformsOf(r) {
 }
 /* the creator's Instagram profile, when the record says which account it is: { url, handle } or null */
 const instaOf = raw => { const x = platformsOf(raw || {}).find(p => p.k === 'instagram' && p.url); return x ? { url: x.url, handle: x.handle ? '@' + x.handle.replace(/^@/, '') : '' } : null; };
+/* followers on one platform: { followers, handle, url, er, views } or null (YouTube "followers" are subscribers) */
+const platOf = (raw, k) => platformsOf(raw || {}).find(p => p.k === k) || null;
+const fol = p => (p && p.followers != null ? L.compact(p.followers) : '—');
 const ageOf = d => { const t = Date.parse(d); if (!Number.isFinite(t)) return null; const a = (Date.now() - t) / (365.25 * 864e5); return a > 0 && a < 120 ? Math.floor(a) : null; };
 const listOf = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(',') : []).map(x => (x && typeof x === 'object' ? nameOf(x) : str(x).trim())).filter(Boolean);
 /* the keys the Profile section and the rest of the page already show, so the full list below does not repeat them */
@@ -493,9 +499,10 @@ function CreatorView({ id }) {
   if (r.err) return r.err.status === 404 ? <Missing kind="creator" /> : <div className="view-in">{back}<Failed err={r.err} retry={r.reload} what="This creator" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this creator" /></div>;
   const c = toCreator(r.data);
+  const pp = platformsOf(c.raw), igP = pp.find(x => x.k === 'instagram') || null, ytP = pp.find(x => x.k === 'youtube') || null;
   {
     /* followers, engagement and handle from the platforms when the record has no totals */
-    const pp = platformsOf(c.raw), main = pp.find(x => x.k === lc(c.raw.primaryPlatform)) || pp[0];
+    const main = pp.find(x => x.k === lc(c.raw.primaryPlatform)) || pp[0];
     if (!c.followers && pp.some(x => x.followers)) c.followers = pp.reduce((n, x) => n + (x.followers || 0), 0);
     if (c.er == null && main && main.er != null) c.er = main.er;
     if (!c.handle && main && main.handle) c.handle = '@' + main.handle.replace(/^@/, '');
@@ -532,7 +539,9 @@ function CreatorView({ id }) {
         <div className="acc-mast-s"><StPill a={c} /></div>
       </header>
       <dl className="acc-band">
-        <div><dt>Followers</dt><dd className="t-money">{c.followers ? L.compact(c.followers) : '—'}</dd><p>Instagram and YouTube</p></div>
+        {[['ig', 'Instagram', 'followers', igP], ['yt', 'YouTube', 'subscribers', ytP]].map(([ic, name, what, x]) => (
+          <div key={ic}><dt className="acc-band-p"><Icon n={ic} />{name}</dt><dd className="t-money">{fol(x)}</dd>
+            <p>{!x ? 'Not linked' : [x.followers != null ? what : 'no count shared', x.handle && '@' + x.handle.replace(/^@/, ''), x.er != null && `${x.er}% ER`].filter(Boolean).join(' · ')}</p></div>))}
         <div><dt>Engagement</dt><dd className="t-money">{c.er != null ? c.er.toFixed(1) + '%' : '—'}</dd><p>{c.er > 12 ? 'Unusually high, check for bought likes' : 'average per post'}</p></div>
         <div><dt>Approved jobs</dt><dd className="t-money">{c.jobs}</dd><p>{c.rating ? `rated ${c.rating.toFixed(1)} by brands` : 'no ratings yet'}</p></div>
         <div><dt>Paid out</dt><dd className="t-money">{L.inr(c.earned)}</dd><p>{live.length ? `${live.length} live order${live.length > 1 ? 's' : ''} in escrow` : 'nothing in escrow now'}</p></div>

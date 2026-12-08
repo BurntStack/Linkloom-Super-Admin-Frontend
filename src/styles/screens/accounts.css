@@ -77,12 +77,19 @@
 .acc-ig:focus-visible{outline:2px solid var(--ll-ink-text);outline-offset:2px}
 .acc-mast-s{align-self:start}
 
-.acc-band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:32px;border-radius:var(--r-lg);background:var(--ll-ink-900);color:var(--ll-white)}
+.acc-band{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0;padding:32px;border-radius:var(--r-lg);background:var(--ll-ink-900);color:var(--ll-white)}
 .acc-band>div{display:flex;flex-direction:column;gap:8px;padding:0 24px;border-left:1px solid var(--ll-ink-700);min-width:0}
 .acc-band>div:first-child{padding-left:0;border-left:0}
 .acc-band dt{font-weight:600;font-size:13px;line-height:18px;color:var(--ll-mist)}
-.acc-band dd{margin:0;font-size:clamp(28px,2.9vw,44px);line-height:1;white-space:nowrap}
+.acc-band dd{margin:0;font-size:clamp(26px,2.5vw,40px);line-height:1;white-space:nowrap}
 .acc-band p{font-size:13px;line-height:18px;color:var(--ll-mist)}
+.acc-band-p{display:flex;align-items:center;gap:6px}
+.acc-band-p svg{width:16px;height:16px;flex:none}
+/* creators list: Instagram and YouTube side by side, not one total */
+.acc-n2{gap:4px}
+.acc-n2>span{display:inline-flex;align-items:center;gap:6px;font-size:15px;line-height:20px;color:var(--ll-ink-text)}
+.acc-n2 svg{width:16px;height:16px;flex:none;color:var(--ll-slate)}
+.acc-n2 b{font-weight:600;font-size:16px;line-height:20px}
 
 .acc-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:48px;align-items:start}
 .acc-col{display:flex;flex-direction:column;gap:48px;min-width:0}
