@@ -2,7 +2,11 @@
    Connected: who you are (GET /v1/auth/me/), change password (POST /v1/auth/password/change/), sign out of this
    device (POST /v1/auth/logout/) and of every device (POST /v1/auth/logout-all/).
    Your sessions: GET /v1/admin/users/<you>/sessions/, revoke with POST .../sessions/revoke/.
-   Not connected: the admin team list and authenticator (MFA) set-up, which have no endpoint yet. */
+   Admin team: GET /v1/admin/team/; a Super admin clears another admin's authenticator with
+   POST /v1/admin/team/<adminId>/mfa/reset/ { reason, note } (they set up a new one at their next sign-in).
+   Your authenticator: POST /v1/admin/auth/mfa/reset/ { password, code } gives the new key, then
+   POST /v1/admin/auth/mfa/reset/confirm/ { code } from the new app.
+   #security-password: a temporary password must be changed before anything else works (mustChangePassword). */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import L, { store } from '../lib/core.js';
@@ -10,14 +14,16 @@ import { mo } from '../lib/mo.js';
 import { get, request, clearAuth } from '../lib/api.js';
 import Icon from '../components/Icon.jsx';
 import Lq from '../components/Lq.jsx';
-import { NotConnectedNote } from '../components/NotConnected.jsx';
 import { useLoad, Table, decide, errText } from '../components/Admin.jsx';
-import { api, ROLE_NAME } from '../lib/admin.js';
+import { api, ROLE_NAME, can, whoCan } from '../lib/admin.js';
+import { toAdmin } from '../lib/model.js';
+import { confirm } from '../components/Confirm.jsx';
+import MfaKey from '../components/MfaKey.jsx';
 import { signOut } from './Auth.jsx';
 
 const MIN = 8;                                             // the API's own minimum length
 
-function PasswordForm({ close }) {
+function PasswordForm({ close, lead }) {
   const form = useRef(null), cur = useRef(null), nw = useRef(null), rep = useRef(null);
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
@@ -51,6 +57,7 @@ function PasswordForm({ close }) {
   );
   return (
     <form className="sec-pw" noValidate ref={form} onSubmit={submit}>
+      {lead ? <p>{lead}</p> : null}
       {field('cur', 'sec-cur', 'Current password', cur, { autoComplete: 'current-password' })}
       {field('new', 'sec-new', 'New password', nw, { autoComplete: 'new-password', maxLength: 128 })}
       {field('rep', 'sec-rep', 'Type it again', rep, { autoComplete: 'new-password', maxLength: 128 })}
@@ -60,6 +67,95 @@ function PasswordForm({ close }) {
   );
 }
 const changePassword = () => L.openSheet({ title: 'Change password', body: o => <PasswordForm close={o.close} /> });
+const mustChangePassword = () => L.openSheet({ title: 'Choose your own password', body: o => <PasswordForm close={(...a) => { o.close(...a); L.go('#home'); }}
+  lead="You signed in with a temporary password. Choose your own before you continue: until then the console cannot load anything else." /> });
+
+/* ---------- your authenticator: replace the app (new phone, or moving apps) ---------- */
+const CODE = /^\d{6}$/;
+function ReplaceMfa({ close }) {
+  const [step, setStep] = useState('check');                 // check: password + current code; scan: new key + new code
+  const [pw, setPw] = useState(''), [code, setCode] = useState(''), [key, setKey] = useState(null);
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const digits = v => v.replace(/\D/g, '').slice(0, 6);
+  const why = e => (e && (e.code === 'MFA_INVALID' || e.code === 'INVALID_CODE') ? 'That code didn\'t match. Codes change every 30 seconds.'
+    : e && (e.code === 'INVALID_CREDENTIALS' || e.code === 'INVALID_PASSWORD') ? 'That password isn\'t right.' : errText(e));
+  const check = async e => {
+    e.preventDefault();
+    if (busy) return;
+    if (!pw) { setErr('Enter your password.'); return; }
+    if (!CODE.test(code)) { setErr('Enter the 6-digit code from your current app.'); return; }
+    flushSync(() => { setBusy(true); setErr(''); });
+    try {
+      const d = (await api.mfaReset({ password: pw, code })) || {};
+      if (!d.otpauthUrl && !d.secret) throw new Error('The backend did not send the key for the new app.');
+      flushSync(() => { setKey({ secret: String(d.secret || ''), url: String(d.otpauthUrl || '') }); setPw(''); setCode(''); setStep('scan'); setBusy(false); });
+    } catch (er) { flushSync(() => { setBusy(false); setErr(why(er)); }); }
+  };
+  const finish = async e => {
+    e.preventDefault();
+    if (busy) return;
+    if (!CODE.test(code)) { setErr('Enter the 6-digit code from your new app.'); return; }
+    flushSync(() => { setBusy(true); setErr(''); });
+    try { await api.mfaResetConfirm({ code }); close(); L.toast('Authenticator replaced', 'check'); }
+    catch (er) { flushSync(() => { setBusy(false); setErr(why(er)); }); }
+  };
+  const codeField = (label, id) => (
+    <div className="field"><label htmlFor={id}>{label}</label>
+      <input className="input num sec-code" id={id} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={code} onChange={e => { setCode(digits(e.target.value)); setErr(''); }} /></div>
+  );
+  return step === 'check' ? (
+    <form className="sec-pw" noValidate onSubmit={check}>
+      <p>First confirm it's you. Your current app keeps working until you finish with the new one.</p>
+      <div className="field"><label htmlFor="mfa-pw">Your password</label>
+        <input className="input" id="mfa-pw" type="password" autoComplete="current-password" value={pw} onChange={e => { setPw(e.target.value); setErr(''); }} /></div>
+      {codeField('Code from your current app', 'mfa-old')}
+      {err ? <p className="err" role="alert">{err}</p> : null}
+      <div className="sec-acts"><Lq type="submit" className="lq-p" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</Lq><button className="btn-q" type="button" onClick={() => close()}>Cancel</button></div>
+    </form>
+  ) : (
+    <form className="sec-pw" noValidate onSubmit={finish}>
+      <MfaKey secret={key.secret} url={key.url} />
+      {codeField('Code from your new app', 'mfa-new')}
+      {err ? <p className="err" role="alert">{err}</p> : null}
+      <div className="sec-acts"><Lq type="submit" className="lq-p" disabled={busy}>{busy ? 'Checking…' : 'Switch to the new app'}</Lq><button className="btn-q" type="button" onClick={() => close()}>Cancel</button></div>
+    </form>
+  );
+}
+const replaceMfa = () => L.openSheet({ title: 'Replace your authenticator app', body: o => <ReplaceMfa close={o.close} /> });
+
+/* ---------- the admin team ---------- */
+function Team({ meId }) {
+  const r = useLoad(() => api.team().then(p => p.rows.map(toAdmin)), []);
+  const reset = a => confirm({
+    title: `Reset ${a.name}'s authenticator?`, cta: 'Reset authenticator', danger: true,
+    lead: <p>{`${a.name} has to set up a new authenticator app the next time they sign in. Do this only after confirming it is really them, for example on a call.`}</p>,
+    reasons: ['Lost or replaced their phone', 'Locked out of their app', 'Security concern'],
+    run: ({ text, note }) => api.resetTeamMfa(a.id, { reason: text, note }),
+    toast: 'Authenticator reset · Logged to audit', done: () => r.reload()
+  });
+  if (r.err) return <p className="muted">{errText(r.err)}</p>;
+  if (r.loading && !r.data) return <p className="muted">Loading the admin team.</p>;
+  const rows = r.data || [];
+  if (!rows.length) return <p className="muted">No admins listed.</p>;
+  return (
+    <ul className="sec-team">{rows.map(a => {
+      const me = a.id && a.id === meId, off = /suspend|disabled|inactive/.test(a.status);
+      return (
+        <li className="sec-team-i" key={a.id || a.email}>
+          <span className={'sec-av' + (me ? ' is-me' : '')} aria-hidden="true">{L.initials(a.name || a.email)}</span>
+          <div className="sec-team-t">
+            <p><b>{a.name || a.email}</b>{me ? <span className="sec-n">(you)</span> : null}{a.role ? <span className="pill pill-paper sec-role">{a.role}</span> : null}
+              {off ? <span className="pill pill-err sec-role">Suspended</span> : null}</p>
+            <p className="sec-team-m"><span>{a.email}</span>
+              <span>{a.mfa ? <><i className="sec-on"></i>Authenticator on</> : 'Authenticator not set up'}</span>
+              <span>{a.lastSeen ? `Last sign-in ${L.ago(a.lastSeen)}` : 'Never signed in'}</span></p>
+          </div>
+          <div className="sec-team-a">{!me && a.mfa && can('team') ? <button className="btn-q" type="button" onClick={() => reset(a)}>Reset authenticator</button> : null}</div>
+        </li>
+      );
+    })}</ul>
+  );
+}
 
 function SignOutAll({ close }) {
   const [busy, setBusy] = useState(false);
@@ -95,7 +191,7 @@ function MySessions({ id }) {
   </>;
 }
 
-export default function Security() {
+export default function Security({ param }) {
   const root = useRef(null);
   const me = store.s.me;
   const [acct, setAcct] = useState(null);                  // the account as the API has it now
@@ -105,6 +201,7 @@ export default function Security() {
     return () => { on = false; };
   }, []);
   useLayoutEffect(() => { mo('stagger', L.$$('.sec-card, .sec-mfa', root.current)); }, []);
+  useEffect(() => { if (param === 'password') mustChangePassword(); }, [param]);
   const a = acct || {};
   const name = a.fullName || me.name, email = a.email || me.email;
   return (
@@ -132,8 +229,9 @@ export default function Security() {
             <MySessions id={me.id || a.id} />
           </section>
           <section className="card sec-card" aria-labelledby="secTeamH">
-            <div className="sec-h"><div><h2 className="t-h3" id="secTeamH">Admin team</h2></div></div>
-            <NotConnectedNote what="The admin team list" needs={['GET /v1/admin/team/']} />
+            <div className="sec-h"><div><h2 className="t-h3" id="secTeamH">Admin team</h2>
+              <p className="muted t-small">{can('team') ? 'Reset an admin\'s authenticator if they lose their phone. They set up a new one at their next sign-in.' : `Resetting another admin's authenticator needs the ${whoCan('team')} role.`}</p></div></div>
+            <Team meId={me.id || a.id} />
           </section>
         </div>
 
@@ -141,7 +239,8 @@ export default function Security() {
           <section className="ink-card dark sec-mfa" aria-labelledby="secMfaH">
             <p className="t-eyebrow">Two-step sign-in</p>
             <h2 className="t-h2" id="secMfaH">On for every admin</h2>
-            <p className="sec-mfa-f"><Icon n="info" /><span>You sign in with your password and then a 6-digit code from your authenticator app. Setting up or resetting an app has no endpoint yet.</span></p>
+            <p className="sec-mfa-f"><Icon n="info" /><span>You sign in with your password and then a 6-digit code from your authenticator app. New phone? Move to a new app here first.</span></p>
+            <Lq className="lq-s lq-sm sec-mfa-b" onClick={replaceMfa}>Replace authenticator app</Lq>
           </section>
 
           <section className="card sec-card sec-pol" aria-labelledby="secPolH">

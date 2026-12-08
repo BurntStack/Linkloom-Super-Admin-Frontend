@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import L, { data } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
-import { fetchNotifications, readNotification, readAllNotifications } from '../lib/live.js';
+import { fetchNotifications, readNotification, readAllNotifications, onLive } from '../lib/live.js';
 import { errText } from './Admin.jsx';
 import Icon from './Icon.jsx';
 
@@ -27,8 +27,15 @@ function Alerts({ close }) {
   const [live, setLive] = useState('');
   useEffect(() => {
     let on = true;
-    fetchNotifications().then(list => on && setSt({ list: list.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)), err: '' }), e => on && setSt({ list: null, err: errText(e) }));
-    return () => { on = false; };
+    const load = () => fetchNotifications().then(list => on && setSt({ list: list.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)), err: '' }), e => on && setSt(s => (s.list ? s : { list: null, err: errText(e) })));
+    load();
+    /* live: a new alert goes on top while the sheet is open; after a reconnect, read the list again */
+    const off = onLive((what, n) => {
+      if (!on) return;
+      if (what === 'resync') { load(); return; }
+      if (what === 'notification') { setSt(s => (s.list ? { ...s, list: [n, ...s.list.filter(x => !n.id || x.id !== n.id)] } : s)); setLive(`New alert: ${n.text}`); }
+    });
+    return () => { on = false; off(); };
   }, []);
   useLayoutEffect(() => { if (st.list && box.current) mo('stagger', L.$$('.home-nt li', box.current)); }, [!!st.list, f]);
   const setFilter = v => { ui().f = v; setF(v); };

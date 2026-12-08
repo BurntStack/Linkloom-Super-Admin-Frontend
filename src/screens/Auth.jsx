@@ -14,7 +14,8 @@ import L, { store } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
 import Icon from '../components/Icon.jsx';
 import Lq from '../components/Lq.jsx';
-import { adminLogin, verifyMfa, logout as apiLogout, whenSessionEnds } from '../lib/api.js';
+import { adminLogin, verifyMfa, mfaSetup, confirmMfaSetup, logout as apiLogout, whenSessionEnds, whenPasswordMustChange } from '../lib/api.js';
+import MfaKey from '../components/MfaKey.jsx';
 import { forgetSession, startLive } from '../lib/live.js';
 import { ROLE_NAME } from '../lib/admin.js';
 
@@ -43,6 +44,8 @@ function endLive() {
 }
 /* the API refused the admin's token and could not refresh it, or this account was suspended: back to sign-in */
 whenSessionEnds(why => { if (store.s.session.signedIn) { endLive(); L.closeSheet(true); L.go(why === 'suspended' ? '#login-suspended' : '#login-expired'); } });
+/* the account still has a temporary password (403 PASSWORD_CHANGE_REQUIRED): only changing it works, so go there */
+whenPasswordMustChange(() => { if (store.s.session.signedIn && location.hash !== '#security-password') L.go('#security-password'); });
 
 export function signOut(opts = {}) {
   apiLogout();
@@ -157,8 +160,8 @@ function PwStep({ flash, online, say, next, life }) {
       const ch = await adminLogin(ev, pv);
       if (!life.alive) return;
       LS.challenge = ch.challengeId; LS.challengeEnd = ch.expiresIn ? now() + ch.expiresIn * 1000 : 0;
-      say('Password accepted. Enter your authenticator code.');
-      next();
+      say(ch.setup ? 'Password accepted. Set up your authenticator app.' : 'Password accepted. Enter your authenticator code.');
+      next(ch.setup);
     } catch (err) { if (life.alive) failed(err); }
   };
   const locked = lockLeft > 0;
@@ -188,8 +191,21 @@ function PwStep({ flash, online, say, next, life }) {
   );
 }
 
-/* step 2: authenticator code */
-function CodeStep({ online, say, back, life }) {
+/* step 2: authenticator code. setup: first sign-in, so first show the key for a new authenticator app, and confirm the
+   first code with mfa/setup/confirm/ instead of mfa/verify/ */
+function CodeStep({ online, say, back, life, setup = false }) {
+  const [key, setKey] = useState(null);                 // { secret, otpauthUrl } while setting up
+  const [keyErr, setKeyErr] = useState('');
+  const loadKey = () => {
+    setKeyErr('');
+    mfaSetup(LS.challenge).then(k => life.alive && setKey(k), err => {
+      if (!life.alive) return;
+      const c = err && err.code, st = err && err.status;
+      if (st === 401 || st === 410 || /EXPIRED|CHALLENGE|TOKEN/.test(c || '') || /session|expired/i.test((err && err.message) || '')) { restart('That sign-in took too long. Enter your password again.'); return; }
+      setKeyErr(isNet(err) ? 'Could not reach Linkloom to get your key. Check your connection, then try again.' : (err && err.message) || 'Could not get the key for your app. Try again.');
+    });
+  };
+  useEffect(() => { if (setup) loadKey(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const otp = useRef(null), host = useRef(null), go = useRef(null), head = useRef(null), tb = useRef(null), tt = useRef(null);
   const [full, setFull] = useState(false);
   const [oerr, setOerr] = useState('');
@@ -217,14 +233,14 @@ function CodeStep({ online, say, back, life }) {
     otp.current.disable(true);
     flushSync(() => { setBusy(true); setOerr(''); setIsErr(false); });
     try {
-      const user = await verifyMfa(LS.challenge, code);
+      const user = await (setup ? confirmMfaSetup : verifyMfa)(LS.challenge, code);
       if (!life.alive) return;
       flushSync(() => { setBusy(false); setDone(true); });
       mo('check', go.current.querySelector('.t svg'), { color: 'butter' });
       say('Code accepted. Signing you in.');
       LS.step = 'pw'; LS.challenge = '';
       enterLive(user);
-      life.timer = setTimeout(() => L.go('#home'), 520);
+      life.timer = setTimeout(() => L.go(user.mustChangePassword ? '#security-password' : '#home'), 520);
     } catch (err) {
       if (!life.alive) return;
       otp.current.disable(false);
@@ -251,16 +267,21 @@ function CodeStep({ online, say, back, life }) {
   return (
     <>
       <button className="btn-q auth-back" type="button" data-back="" onClick={() => { clearTimeout(life.totp); LS.challenge = ''; LS.focusHead = true; back(); }}><Icon n="back" />Use a different account</button>
-      <div className="auth-head"><p className="t-eyebrow">Step 2 of 2</p><h1 className="t-h1" tabIndex={-1} data-h="" ref={head}>Enter your code</h1>
-        <p className="muted">Open your authenticator app and type the 6-digit code for <b className="auth-who">{`Linkloom Admin · ${maskEmail(LS.email)}`}</b>.</p></div>
+      {setup
+        ? <div className="auth-head"><p className="t-eyebrow">First sign-in · Step 2 of 2</p><h1 className="t-h1" tabIndex={-1} data-h="" ref={head}>Set up your authenticator</h1>
+            <p className="muted">Every Linkloom admin confirms sign-in with a 6-digit code from an app on their phone. Set it up once for <b className="auth-who">{maskEmail(LS.email)}</b>.</p></div>
+        : <div className="auth-head"><p className="t-eyebrow">Step 2 of 2</p><h1 className="t-h1" tabIndex={-1} data-h="" ref={head}>Enter your code</h1>
+            <p className="muted">Open your authenticator app and type the 6-digit code for <b className="auth-who">{`Linkloom Admin · ${maskEmail(LS.email)}`}</b>.</p></div>}
       <Offline online={online} />
+      {setup ? (keyErr ? <Note kind="err" ic="alert" role="status"><p>{keyErr}</p><p><button className="btn-q" type="button" onClick={loadKey}>Try again</button></p></Note>
+        : key ? <MfaKey secret={key.secret} url={key.otpauthUrl} /> : <p className="muted">Getting the key for your app…</p>) : null}
       <form className="auth-stack" noValidate data-form="" onSubmit={submit} ref={host}>
         <OtpBoxes api={otp} isErr={isErr} onFull={f => { setOerr(''); setIsErr(false); setFull(f); }} />
         <div className="auth-totp" aria-hidden="true"><span className="auth-totp-bar"><i data-tb="" ref={tb}></i></span><span className="num" data-tt="" ref={tt}></span></div>
         <p className="err" data-oerr="" aria-live="polite">{oerr}</p>
-        <div className="auth-acts"><Lq type="submit" className="lq-p auth-go" data-submit="" ref_={go} disabled={!full || busy || done} aria-disabled={!full && !done ? 'true' : undefined}>{done ? <><Icon n="check" className="ic" /> Signed in</> : busy ? 'Checking…' : <>Verify and sign in <Icon n="arrow" className="ic" /></>}</Lq></div>
+        <div className="auth-acts"><Lq type="submit" className="lq-p auth-go" data-submit="" ref_={go} disabled={!full || busy || done} aria-disabled={!full && !done ? 'true' : undefined}>{done ? <><Icon n="check" className="ic" /> Signed in</> : busy ? 'Checking…' : <>{setup ? 'Confirm and sign in' : 'Verify and sign in'} <Icon n="arrow" className="ic" /></>}</Lq></div>
       </form>
-      <p className="auth-legal">No access to your app? Another super admin can reset your authenticator after confirming it's you on a call.</p>
+      <p className="auth-legal">{setup ? 'Keep the app on your phone: you need a new code every time you sign in. Linkloom staff never ask for your code.' : "No access to your app? Another super admin can reset your authenticator after confirming it's you on a call."}</p>
     </>
   );
 }
@@ -294,8 +315,8 @@ function Login({ param }) {
       <section className="focus-form light auth-form">
         <div className="auth-in" data-host="" ref={host}>
           {step === 'pw'
-            ? <PwStep flash={FLASH[param]} online={online} say={say} life={life} next={() => swap('code', 1)} />
-            : <CodeStep online={online} say={say} life={life} back={() => swap('pw', -1)} />}
+            ? <PwStep flash={FLASH[param]} online={online} say={say} life={life} next={setup => swap(setup ? 'setup' : 'code', 1)} />
+            : <CodeStep online={online} say={say} life={life} setup={step === 'setup'} key={step} back={() => swap('pw', -1)} />}
         </div>
         <p className="sr-only" aria-live="polite" data-live="" ref={live}></p>
       </section>

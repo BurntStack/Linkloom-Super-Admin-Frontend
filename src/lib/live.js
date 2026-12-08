@@ -1,10 +1,12 @@
 /* Console-wide data from the admin API, kept in the store under `live`:
    - badge counts for the side menu (GET /v1/admin/system/counts/), refreshed every minute while signed in;
    - the admin notification bell (GET /v1/admin/system/notifications/, unread-count, read, read-all);
+   - live updates over a WebSocket: a one-use ticket from POST /v1/admin/realtime/ticket/, then
+     wss://<api>/ws/?ticket=...; each {"event":"notification"} goes to the top of the bell and refreshes the counts;
    - helpers to read verification records (GET /v1/admin/verifications/...).
    Screens load their own lists through src/lib/admin.js. */
 import { data, store } from './core.js';
-import { signedInLive } from './api.js';
+import { signedInLive, post } from './api.js';
 import { api, str, pick, num, arr } from './admin.js';
 
 const state = data.live = { counts: {}, cstatus: 'idle', unread: 0, escrow: null };
@@ -57,7 +59,80 @@ export function startLive() {
   if (!isLiveSession() || timer) return;
   refreshCounts();
   api.dashboard().then(setEscrow, () => {});
-  timer = setInterval(() => { if (document.visibilityState === 'visible') refreshCounts(); }, 60000);
+  /* the socket pushes changes; the minute poll is the fallback for when it is down */
+  timer = setInterval(() => { if (document.visibilityState === 'visible' && !rt.open) refreshCounts(); }, 60000);
+  startRealtime();
+}
+
+/* ---------- live updates (WebSocket) ----------
+   1. POST /v1/admin/realtime/ticket/ -> { ticket, expiresIn: 30, path: "/ws/" }   (each ticket works once)
+   2. open wss://<api><path>?ticket=<ticket>; first message {"event":"connected"}
+   3. {"event":"notification","notification":{...}}: top of the bell, then re-read the counts
+   4. send {"type":"ping"} every 30 s (reply {"type":"pong"})
+   5. on a drop: new ticket, reconnect, re-read notifications and counts
+   The /api proxy (Vite, Vercel) does not carry WebSockets, so this goes straight to the API host: VITE_WS_URL, or
+   VITE_API_BASE when it is a full URL, or the default backend. */
+const WS_BASE = (() => {
+  const set = import.meta.env.VITE_WS_URL || (/^https?:/i.test(import.meta.env.VITE_API_BASE || '') ? import.meta.env.VITE_API_BASE : 'https://collab-api-ewju.onrender.com');
+  return String(set).replace(/^http/i, 'ws').replace(/\/+$/, '');
+})();
+const rt = { ws: null, open: false, stop: true, ping: 0, retry: 0, tries: 0, seen: false };
+const listeners = new Set();
+/* the bell sheet listens while open: ('notification', n) for a new one, ('resync') after a reconnect */
+export const onLive = f => { listeners.add(f); return () => listeners.delete(f); };
+const emit = (...a) => listeners.forEach(f => { try { f(...a); } catch (e) {} });
+
+export async function startRealtime() {
+  if (!rt.stop || typeof WebSocket === 'undefined') return;
+  rt.stop = false; rt.tries = 0; rt.seen = false;
+  connect();
+}
+export function stopRealtime() {
+  rt.stop = true;
+  clearTimeout(rt.retry); clearInterval(rt.ping);
+  if (rt.ws) { const ws = rt.ws; rt.ws = null; ws.onclose = null; try { ws.close(1000); } catch (e) {} }
+  rt.open = false;
+}
+async function connect() {
+  if (rt.stop || !isLiveSession()) return;
+  let t;
+  try { t = await post('/v1/admin/realtime/ticket/', {}); }
+  catch (e) {
+    if (e && e.status === 404) { rt.stop = true; return; }          // this backend has no live updates: keep polling
+    again(); return;
+  }
+  if (rt.stop || !t || !t.ticket) { if (!rt.stop) again(); return; }
+  const path = '/' + String(t.path || '/ws/').replace(/^\/+/, '');
+  let ws;
+  try { ws = new WebSocket(`${WS_BASE}${path}?ticket=${encodeURIComponent(t.ticket)}`); } catch (e) { again(); return; }
+  rt.ws = ws;
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.event === 'connected') {
+      const back = rt.seen;
+      rt.open = true; rt.seen = true; rt.tries = 0;
+      clearInterval(rt.ping);
+      rt.ping = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' })); }, 30000);
+      if (back) { refreshCounts(); emit('resync'); }                // missed while away
+      return;
+    }
+    if (m.event === 'notification' && m.notification) {
+      const n = mapNotification(m.notification);
+      emit('notification', n);
+      refreshCounts();
+    }
+  };
+  ws.onclose = () => { if (rt.ws === ws) { rt.ws = null; rt.open = false; clearInterval(rt.ping); again(); } };
+  ws.onerror = () => {};                                             // onclose follows
+}
+/* back off 1 s, 2 s, 5 s, 10 s, then every 30 s */
+function again() {
+  if (rt.stop) return;
+  const wait = [1000, 2000, 5000, 10000][rt.tries] || 30000;
+  rt.tries++;
+  clearTimeout(rt.retry);
+  rt.retry = setTimeout(connect, wait);
 }
 
 /* ---------- notifications ---------- */
@@ -145,4 +220,4 @@ export function sinceNow(s) {
 }
 
 /* forget everything loaded for a signed-in admin (on sign-out) */
-export function forgetSession() { clearInterval(timer); timer = 0; state.counts = {}; state.cstatus = 'idle'; state.unread = 0; state.escrow = null; }
+export function forgetSession() { stopRealtime(); clearInterval(timer); timer = 0; state.counts = {}; state.cstatus = 'idle'; state.unread = 0; state.escrow = null; }

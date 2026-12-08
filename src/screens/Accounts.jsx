@@ -175,15 +175,16 @@ function List() {
     </div>
   );
 }
-const CRow = ({ c }) => (
-  <li><a className="acc-row" href={`#creator-${c.id}`}>
+const CRow = ({ c }) => { const ig = instaOf(c.raw); return (
+  <li className="acc-li-ig"><a className="acc-row" href={`#creator-${c.id}`}>
     <Av kind="creator" name={c.name} src={photoOf(c.raw)} />
     <span className="acc-id"><b>{c.name}</b><span>{[c.handle, c.city || c.email].filter(Boolean).join(' · ')}</span></span>
     <span className="acc-tags">{c.badges.map(b => <span className="acc-badge" key={b}><Icon n="verified" />{b}</span>)}{c.tags.slice(0, 2).map(t => <span className="pill pill-line" key={t}>{t}</span>)}{c.featured ? <span className="acc-feat"><Icon n="star" />Featured</span> : null}</span>
     <span className="acc-n"><b className="t-money">{c.followers ? L.compact(c.followers) : '—'}</b><span>followers</span></span>
     <span className="acc-k"><KycPill k={c.kyc} />{c.reports ? <span className="acc-rep"><Icon n="flag" />{c.reports} report{c.reports > 1 ? 's' : ''}</span> : null}</span>
-    <span className="acc-s"><StPill a={c} /></span><span className="acc-go"><Icon n="chevron" /></span></a></li>
-);
+    <span className="acc-s"><StPill a={c} /></span><span className="acc-go"><Icon n="chevron" /></span></a>
+    {ig ? <a className="acc-ig" href={ig.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s Instagram${ig.handle ? ' ' + ig.handle : ''} in a new tab`} title={`Instagram${ig.handle ? ' · ' + ig.handle : ''}`}><Icon n="ig" /></a> : <span className="acc-ig acc-ig--none" aria-hidden="true" />}</li>
+); };
 const BRow = ({ b }) => {
   const mailOk = b.mailVerified !== false && !freeMail(b.email);
   return (
@@ -362,6 +363,8 @@ function platformsOf(r) {
   if (Array.isArray(p)) p.forEach(x => add('', x)); else if (p && typeof p === 'object') Object.entries(p).forEach(([k, v]) => add(k, v));
   return out;
 }
+/* the creator's Instagram profile, when the record says which account it is: { url, handle } or null */
+const instaOf = raw => { const x = platformsOf(raw || {}).find(p => p.k === 'instagram' && p.url); return x ? { url: x.url, handle: x.handle ? '@' + x.handle.replace(/^@/, '') : '' } : null; };
 const ageOf = d => { const t = Date.parse(d); if (!Number.isFinite(t)) return null; const a = (Date.now() - t) / (365.25 * 864e5); return a > 0 && a < 120 ? Math.floor(a) : null; };
 const listOf = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(',') : []).map(x => (x && typeof x === 'object' ? nameOf(x) : str(x).trim())).filter(Boolean);
 /* the keys the Profile section and the rest of the page already show, so the full list below does not repeat them */
@@ -524,7 +527,8 @@ function CreatorView({ id }) {
         <Av kind="creator" name={c.name} cls="acc-av" src={photoOf(c.raw)} />
         <div className="acc-mast-t"><p className="acc-kind acc-kind--c"><i className="dot"></i>{['Creator', c.city, c.joined && 'joined ' + L.fmtDate(c.joined, { year: true })].filter(Boolean).join(' · ')}</p>
           <h1 className="t-h1">{c.name}</h1>
-          <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open KYC request</a> : null}</p></div>
+          <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open KYC request</a> : null}</p>
+          {(() => { const ig = instaOf(c.raw); return ig ? <a className="acc-ig-b" href={ig.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s Instagram in a new tab`}><Icon n="ig" /><span>{ig.handle ? `${ig.handle} on Instagram` : 'Open Instagram'}</span><Icon n="arrow" className="acc-ig-go" /></a> : null; })()}</div>
         <div className="acc-mast-s"><StPill a={c} /></div>
       </header>
       <dl className="acc-band">

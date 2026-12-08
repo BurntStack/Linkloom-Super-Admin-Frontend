@@ -83,6 +83,12 @@ export const api = {
   supportUpdate: (id, body) => patch(`${A}/support/tickets/${e(id)}/`, body),
   fileUrl: uploadId => get(`/v1/uploads/${e(uploadId)}/download-url/`),
 
+  /* I. admin team and authenticators */
+  team: () => page(`${A}/team/`, { limit: 100 }),
+  resetTeamMfa: (adminId, body) => post(`${A}/team/${e(adminId)}/mfa/reset/`, body),     // super admin: clears it; set up again at next sign-in
+  mfaReset: body => post(`${A}/auth/mfa/reset/`, body),                                   // your own: { password, code } -> { secret, otpauthUrl }
+  mfaResetConfirm: body => post(`${A}/auth/mfa/reset/confirm/`, body),                    // { code } from the new app
+
   /* G. system */
   dashboard: () => get(`${A}/system/dashboard/`),
   counts: () => get(`${A}/system/counts/`),
@@ -107,7 +113,8 @@ const AREAS = {
   campaigns: ['super_admin', 'trust_safety'],
   moderation: ['super_admin', 'trust_safety'],
   deleteUser: ['super_admin'],
-  addUser: ['super_admin'],                           // adding a creator or brand account
+  addUser: ['super_admin'],
+  team: ['super_admin'],                              // clearing another admin's authenticator                           // adding a creator or brand account
   accounts: ['super_admin', 'trust_safety'],
   catalog: ['super_admin', 'trust_safety'],           // categories, featured order, badges and tags
   finance: ['super_admin', 'finance'],                 // reading orders, disputes, summaries, payouts

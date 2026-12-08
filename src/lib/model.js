@@ -349,7 +349,7 @@ export function toAudit(e) {
   const tt = str(pick(e.targetType, e.entityType, e.resourceType)), ti = str(pick(e.targetId, e.entityId, e.resourceId));
   return {
     id: str(pick(e.id, e.seq, e.sequence)), seq: num(pick(e.seq, e.sequence, e.index)), at: str(pick(e.at, e.createdAt, e.timestamp)),
-    who: str(pick(nameOf(e.who), nameOf(e.actor), nameOf(e.admin), nameOf(e.performedBy), 'System')), whoId: str(pick(e.actorId, idOf(e.actor))),
+    who: str(pick(nameOf(e.who), nameOf(e.actor), nameOf(e.admin), nameOf(e.performedBy), e.actorEmail, 'System')), whoId: str(pick(e.actorId, idOf(e.actor))),
     action: str(pick(e.action, e.event, e.verb, e.type)), target: str(pick(typeof e.target === 'string' ? e.target : '', e.targetLabel, nameOf(obj(e.target)), [tt, ti].filter(Boolean).join(' '))),
     detail: str(pick(detailText(e.detail), detailText(e.reason), detailText(e.note), detailText(e.details))),
     prev: str(pick(e.prev, e.prevHash, e.previousHash)), hash: str(pick(e.hash, e.entryHash)), ip: str(e.ip), raw: e
@@ -358,7 +358,7 @@ export function toAudit(e) {
 const ROLE = { super_admin: 'Super admin', trust_safety: 'Trust & safety', finance: 'Finance' };
 export function toAdmin(a) {
   return { id: str(a.id), name: str(pick(a.name, a.fullName, a.displayName, a.email)), email: str(a.email), role: ROLE[lc(pick(a.adminRole, a.role))] || str(pick(a.adminRole, a.role)),
-    mfa: !!pick(a.mfa, a.mfaEnabled, a.totpEnabled), lastSeen: str(pick(a.lastSeen, a.lastSeenAt, a.lastLogin, a.lastLoginAt)), raw: a };
+    mfa: !!pick(a.mfaEnabled, a.mfa, a.totpEnabled), lastSeen: str(pick(a.lastLoginAt, a.lastSeen, a.lastSeenAt, a.lastLogin)), status: lc(pick(a.status, a.accountStatus)), raw: a };
 }
 export function toSession(s) {
   const ua = str(pick(s.device, s.userAgent));

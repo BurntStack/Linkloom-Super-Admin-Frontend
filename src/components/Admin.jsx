@@ -17,6 +17,8 @@ export function errText(e) {
   const c = e.code, st = e.status;
   if (c === 'TIMEOUT' || c === 'NETWORK' || !st) return e.message || 'Could not reach the Linkloom API.';
   if (c === 'ACCOUNT_SUSPENDED') return 'Your admin account has been suspended.';
+  if (c === 'ADMIN_ACCOUNT_PROTECTED') return 'This is an admin account. Admin accounts are managed from Security, not here.';
+  if (c === 'PASSWORD_CHANGE_REQUIRED') return 'Change your temporary password first (Security → Change password).';
   if (st === 403) return `Your role${role() ? ` (${ROLE_NAME[role()] || role()})` : ''} cannot do this. ${e.message && e.message !== 'You do not have permission to perform this action.' ? e.message : ''}`.trim();
   if (c === 'ALREADY_DECIDED') return e.message || 'Someone has already decided this. Reload to see the new state.';
   if (c === 'VERIFICATION_BLOCKED') return e.message || 'An automated check is blocking approval.';

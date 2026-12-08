@@ -73,3 +73,7 @@
   .sec-out-top{display:none}
   .sec-out .lq{align-self:stretch}
 }
+
+/* authenticator: replace your app; the 6-digit code fields */
+.sec-mfa-b{align-self:flex-start}
+.sec-code{max-width:200px;letter-spacing:.3em;font-variant-numeric:tabular-nums}

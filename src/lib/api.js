@@ -86,8 +86,12 @@ async function call(path, o = {}) {
     else ended('expired');
   }
   if (r.res.status === 403 && useAuth && r.body && r.body.error && r.body.error.code === 'ACCOUNT_SUSPENDED') ended('suspended');
+  if (r.res.status === 403 && useAuth && r.body && r.body.error && r.body.error.code === 'PASSWORD_CHANGE_REQUIRED' && onMustChange) onMustChange();
   return r;
 }
+/* the signed-in account must replace a temporary password before anything else works */
+let onMustChange = null;
+export const whenPasswordMustChange = f => { onMustChange = f; };
 /* The backend refuses fields it does not know (400 VALIDATION_ERROR, "Unknown or read-only field"). The guide is not
    always exact about bodies, so drop just those fields and try once more. */
 const unknownFields = body => {
@@ -169,18 +173,33 @@ export async function download(path, { query, filename = 'export.csv' } = {}) {
    The live backend takes { email, password } -> { mfaRequired, mfaToken, user } and then { mfaToken, code }; it refuses
    the guide's mfaChallengeId and trustDevice field names ("Unknown or read-only field").
    Errors are ApiError with the backend's code (INVALID_CREDENTIALS, MFA_INVALID, ACCOUNT_LOCKED, RATE_LIMITED, ...).
-   NOT_ADMIN is raised here when the tokens belong to an account whose role is not "admin"; they are thrown away. */
+   NOT_ADMIN is raised here when the tokens belong to an account whose role is not "admin"; they are thrown away.
+   First sign-in (a new admin, or after a super admin cleared the authenticator): the login answers mfaSetupRequired: true.
+   Then mfaSetup(mfaToken) gives { secret, otpauthUrl } to scan, and confirmMfaSetup(mfaToken, code) gives the tokens
+   (POST /v1/admin/auth/mfa/setup/ and .../mfa/setup/confirm/). */
 export async function adminLogin(email, password) {
   const { res, body } = await raw('/v1/admin/auth/login/', { method: 'POST', body: { email, password } });
   if (!res.ok || !body || body.success === false) throw fail(res, body);
   const d = body.data || {};
   const challengeId = d.mfaChallengeId || d.challengeId || d.mfaToken || '';
   if (!challengeId) throw new ApiError(res.status, 'The Linkloom API did not answer as expected.');
-  return { challengeId, expiresIn: Number(d.expiresIn) || 0 };
+  return { challengeId, expiresIn: Number(d.expiresIn) || 0, setup: d.mfaSetupRequired === true };
 }
 
-export async function verifyMfa(mfaToken, code) {
-  const { res, body } = await raw('/v1/admin/auth/mfa/verify/', { method: 'POST', body: { mfaToken, code } });
+/* the key for a new authenticator app: { secret, otpauthUrl } */
+export async function mfaSetup(mfaToken) {
+  const { res, body } = await raw('/v1/admin/auth/mfa/setup/', { method: 'POST', body: { mfaToken } });
+  if (!res.ok || !body || body.success === false) throw fail(res, body);
+  const d = body.data || {};
+  if (!d.otpauthUrl && !d.secret) throw new ApiError(res.status, 'The Linkloom API did not answer as expected.');
+  return { secret: String(d.secret || ''), otpauthUrl: String(d.otpauthUrl || '') };
+}
+
+export const verifyMfa = (mfaToken, code) => finishSignIn('/v1/admin/auth/mfa/verify/', mfaToken, code);
+export const confirmMfaSetup = (mfaToken, code) => finishSignIn('/v1/admin/auth/mfa/setup/confirm/', mfaToken, code);
+
+async function finishSignIn(path, mfaToken, code) {
+  const { res, body } = await raw(path, { method: 'POST', body: { mfaToken, code } });
   if (!res.ok || !body || body.success === false) throw fail(res, body);
   const d = body.data || {};
   if (!d.access || !d.user) throw new ApiError(res.status, 'The Linkloom API did not answer as expected.');
