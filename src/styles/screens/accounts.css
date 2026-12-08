@@ -60,7 +60,8 @@
 .acc-handle{font-weight:600;color:var(--creator)}
 
 /* Instagram: a button on the creator page, an icon at the end of each creator row (opens in a new tab) */
-.acc-ig-b{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:var(--ctl-h-sm);padding:0 16px 0 12px;border-radius:var(--r-full);
+.acc-social-b{display:flex;flex-wrap:wrap;gap:8px 12px;margin:0}
+.acc-ig-b{display:inline-flex;align-items:center;gap:8px;min-height:var(--ctl-h-sm);padding:0 16px 0 12px;border-radius:var(--r-full);
   background:linear-gradient(45deg,#f58529 0%,#dd2a7b 50%,#8134af 100%);color:#fff;font-weight:600;font-size:14px;line-height:20px;text-decoration:none;
   box-shadow:0 2px 10px rgba(221,42,123,.25);transition:transform .2s var(--ll-ease),box-shadow .2s}
 .acc-ig-b svg{width:18px;height:18px;flex:none}
@@ -74,6 +75,11 @@
 .acc-ig svg{width:18px;height:18px}
 .acc-ig:hover{background:linear-gradient(45deg,#f58529 0%,#dd2a7b 50%,#8134af 100%);color:#fff;box-shadow:none}
 .acc-ig--none{box-shadow:none;pointer-events:none}
+.acc-socials{display:flex;gap:6px}
+/* YouTube: red instead of the Instagram gradient */
+.acc-ig-b--yt{background:#ff0000;box-shadow:0 2px 10px rgba(255,0,0,.22)}
+.acc-ig-b--yt:hover{box-shadow:0 4px 16px rgba(255,0,0,.32)}
+.acc-ig--yt:hover{background:#ff0000}
 .acc-ig:focus-visible{outline:2px solid var(--ll-ink-text);outline-offset:2px}
 .acc-mast-s{align-self:start}
 

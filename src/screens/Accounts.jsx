@@ -175,7 +175,7 @@ function List() {
     </div>
   );
 }
-const CRow = ({ c }) => { const ig = instaOf(c.raw); return (
+const CRow = ({ c }) => (
   <li className="acc-li-ig"><a className="acc-row" href={`#creator-${c.id}`}>
     <Av kind="creator" name={c.name} src={photoOf(c.raw)} />
     <span className="acc-id"><b>{c.name}</b><span>{[c.handle, c.city || c.email].filter(Boolean).join(' · ')}</span></span>
@@ -186,8 +186,8 @@ const CRow = ({ c }) => { const ig = instaOf(c.raw); return (
         : <span className="acc-n"><b className="t-money">{c.followers ? L.compact(c.followers) : '—'}</b><span>followers</span></span>; })()}
     <span className="acc-k"><KycPill k={c.kyc} />{c.reports ? <span className="acc-rep"><Icon n="flag" />{c.reports} report{c.reports > 1 ? 's' : ''}</span> : null}</span>
     <span className="acc-s"><StPill a={c} /></span><span className="acc-go"><Icon n="chevron" /></span></a>
-    {ig ? <a className="acc-ig" href={ig.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s Instagram${ig.handle ? ' ' + ig.handle : ''} in a new tab`} title={`Instagram${ig.handle ? ' · ' + ig.handle : ''}`}><Icon n="ig" /></a> : <span className="acc-ig acc-ig--none" aria-hidden="true" />}</li>
-); };
+    <SocialIcons c={c} /></li>
+);
 const BRow = ({ b }) => {
   const mailOk = b.mailVerified !== false && !freeMail(b.email);
   return (
@@ -367,7 +367,21 @@ function platformsOf(r) {
   return out;
 }
 /* the creator's Instagram profile, when the record says which account it is: { url, handle } or null */
-const instaOf = raw => { const x = platformsOf(raw || {}).find(p => p.k === 'instagram' && p.url); return x ? { url: x.url, handle: x.handle ? '@' + x.handle.replace(/^@/, '') : '' } : null; };
+/* a creator's profile link on one platform, when the record says which account it is: { url, handle } or null */
+const socialOf = (raw, k) => { const x = platformsOf(raw || {}).find(p => p.k === k && p.url); return x ? { url: x.url, handle: x.handle ? '@' + x.handle.replace(/^@/, '') : '' } : null; };
+const SOCIAL = [['instagram', 'ig', 'Instagram'], ['youtube', 'yt', 'YouTube']];
+/* round icon links for the creators list; an empty slot keeps the columns lined up */
+const SocialIcons = ({ c }) => (
+  <span className="acc-socials">{SOCIAL.map(([k, ic, name]) => { const s = socialOf(c.raw, k);
+    return s ? <a key={k} className={`acc-ig acc-ig--${ic}`} href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s ${name}${s.handle ? ' ' + s.handle : ''} in a new tab`} title={`${name}${s.handle ? ' · ' + s.handle : ''}`}><Icon n={ic} /></a>
+      : <span key={k} className="acc-ig acc-ig--none" aria-hidden="true" />; })}</span>
+);
+/* the bigger buttons under a creator's name */
+const SocialButtons = ({ c }) => {
+  const btns = SOCIAL.map(([k, ic, name]) => [k, ic, name, socialOf(c.raw, k)]).filter(x => x[3]);
+  return btns.length ? <p className="acc-social-b">{btns.map(([k, ic, name, s]) => <a key={k} className={`acc-ig-b acc-ig-b--${ic}`} href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s ${name} in a new tab`}>
+    <Icon n={ic} /><span>{s.handle ? `${s.handle} on ${name}` : `Open ${name}`}</span><Icon n="arrow" className="acc-ig-go" /></a>)}</p> : null;
+};
 /* followers on one platform: { followers, handle, url, er, views } or null (YouTube "followers" are subscribers) */
 const platOf = (raw, k) => platformsOf(raw || {}).find(p => p.k === k) || null;
 const fol = p => (p && p.followers != null ? L.compact(p.followers) : '—');
@@ -535,7 +549,7 @@ function CreatorView({ id }) {
         <div className="acc-mast-t"><p className="acc-kind acc-kind--c"><i className="dot"></i>{['Creator', c.city, c.joined && 'joined ' + L.fmtDate(c.joined, { year: true })].filter(Boolean).join(' · ')}</p>
           <h1 className="t-h1">{c.name}</h1>
           <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open KYC request</a> : null}</p>
-          {(() => { const ig = instaOf(c.raw); return ig ? <a className="acc-ig-b" href={ig.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s Instagram in a new tab`}><Icon n="ig" /><span>{ig.handle ? `${ig.handle} on Instagram` : 'Open Instagram'}</span><Icon n="arrow" className="acc-ig-go" /></a> : null; })()}</div>
+          <SocialButtons c={c} /></div>
         <div className="acc-mast-s"><StPill a={c} /></div>
       </header>
       <dl className="acc-band">
