@@ -10,7 +10,7 @@
    - GET   /v1/admin/system/audit-log/?targetId=<id>     admin history for this account
    - POST  /v1/admin/users/ { accountType, fullName, brandName?, email, phone?, sendInvite, password?, reason, note }   add a creator or brand (Super admin)
    Classes are .acc-*. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import L, { data } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
 import { useRerender } from '../lib/hooks.js';
@@ -186,7 +186,7 @@ const CRow = ({ c }) => (
         : <span className="acc-n"><b className="t-money">{c.followers ? L.compact(c.followers) : '—'}</b><span>followers</span></span>; })()}
     <span className="acc-k"><KycPill k={c.kyc} />{c.reports ? <span className="acc-rep"><Icon n="flag" />{c.reports} report{c.reports > 1 ? 's' : ''}</span> : null}</span>
     <span className="acc-s"><StPill a={c} /></span><span className="acc-go"><Icon n="chevron" /></span></a>
-    <SocialIcons c={c} /></li>
+    <SocialLogos c={c} list /></li>
 );
 const BRow = ({ b }) => {
   const mailOk = b.mailVerified !== false && !freeMail(b.email);
@@ -370,17 +370,32 @@ function platformsOf(r) {
 /* a creator's profile link on one platform, when the record says which account it is: { url, handle } or null */
 const socialOf = (raw, k) => { const x = platformsOf(raw || {}).find(p => p.k === k && p.url); return x ? { url: x.url, handle: x.handle ? '@' + x.handle.replace(/^@/, '') : '' } : null; };
 const SOCIAL = [['instagram', 'ig', 'Instagram'], ['youtube', 'yt', 'YouTube']];
-/* round icon links for the creators list; an empty slot keeps the columns lined up */
-const SocialIcons = ({ c }) => (
-  <span className="acc-socials">{SOCIAL.map(([k, ic, name]) => { const s = socialOf(c.raw, k);
-    return s ? <a key={k} className={`acc-ig acc-ig--${ic}`} href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s ${name}${s.handle ? ' ' + s.handle : ''} in a new tab`} title={`${name}${s.handle ? ' · ' + s.handle : ''}`}><Icon n={ic} /></a>
-      : <span key={k} className="acc-ig acc-ig--none" aria-hidden="true" />; })}</span>
-);
-/* the bigger buttons under a creator's name */
-const SocialButtons = ({ c }) => {
-  const btns = SOCIAL.map(([k, ic, name]) => [k, ic, name, socialOf(c.raw, k)]).filter(x => x[3]);
-  return btns.length ? <p className="acc-social-b">{btns.map(([k, ic, name, s]) => <a key={k} className={`acc-ig-b acc-ig-b--${ic}`} href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s ${name} in a new tab`}>
-    <Icon n={ic} /><span>{s.handle ? `${s.handle} on ${name}` : `Open ${name}`}</span><Icon n="arrow" className="acc-ig-go" /></a>)}</p> : null;
+/* the platforms' own logos, in their colours */
+function BrandLogo({ k }) {
+  const g = useId().replace(/:/g, '');
+  if (k === 'instagram') return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <defs><radialGradient id={g} cx="30%" cy="107%" r="150%"><stop offset="0" stopColor="#fdf497" /><stop offset=".05" stopColor="#fdf497" /><stop offset=".45" stopColor="#fd5949" /><stop offset=".6" stopColor="#d6249f" /><stop offset=".9" stopColor="#285aeb" /></radialGradient></defs>
+      <rect x="1" y="1" width="22" height="22" rx="6.5" fill={`url(#${g})`} />
+      <rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" strokeWidth="1.8" />
+      <circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" strokeWidth="1.8" /><circle cx="16.3" cy="7.7" r="1.05" fill="#fff" />
+    </svg>
+  );
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="0.5" y="4" width="23" height="16" rx="4.6" fill="#ff0000" /><path d="M9.6 8.4v7.2l6.2-3.6z" fill="#fff" />
+    </svg>
+  );
+}
+/* a creator's Instagram and YouTube as clickable logos (new tab). list: an empty slot keeps the columns lined up */
+const SocialLogos = ({ c, list = false }) => {
+  const items = SOCIAL.map(([k, , name]) => [k, name, socialOf(c.raw, k)]);
+  if (!list && !items.some(x => x[2])) return null;
+  return (
+    <span className={list ? 'acc-logos acc-logos--list' : 'acc-logos'}>{items.map(([k, name, s]) => (s
+      ? <a key={k} className="acc-logo" href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${c.name}'s ${name}${s.handle ? ' ' + s.handle : ''} in a new tab`} title={`${name}${s.handle ? ' · ' + s.handle : ''}`}><BrandLogo k={k} /></a>
+      : list ? <span key={k} className="acc-logo acc-logo--none" aria-hidden="true" /> : null))}</span>
+  );
 };
 /* followers on one platform: { followers, handle, url, er, views } or null (YouTube "followers" are subscribers) */
 const platOf = (raw, k) => platformsOf(raw || {}).find(p => p.k === k) || null;
@@ -549,7 +564,7 @@ function CreatorView({ id }) {
         <div className="acc-mast-t"><p className="acc-kind acc-kind--c"><i className="dot"></i>{['Creator', c.city, c.joined && 'joined ' + L.fmtDate(c.joined, { year: true })].filter(Boolean).join(' · ')}</p>
           <h1 className="t-h1">{c.name}</h1>
           <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open KYC request</a> : null}</p>
-          <SocialButtons c={c} /></div>
+          <SocialLogos c={c} /></div>
         <div className="acc-mast-s"><StPill a={c} /></div>
       </header>
       <dl className="acc-band">

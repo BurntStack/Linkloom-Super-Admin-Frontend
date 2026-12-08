@@ -59,27 +59,19 @@
 .acc-mast-m{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;font-size:15px;line-height:22px}
 .acc-handle{font-weight:600;color:var(--creator)}
 
-/* social links under a creator's name: slim outlined pills, brand colour only on the icon */
-.acc-social-b{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 0}
-.acc-ig-b{--brand:#d62976;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border-radius:var(--r-full);
-  background:#fff;box-shadow:inset 0 0 0 1px var(--ll-rule);color:var(--ll-ink-text);font-weight:500;font-size:13px;line-height:18px;text-decoration:none;
-  transition:box-shadow .2s,background-color .2s}
-.acc-ig-b--yt{--brand:#e00000}
-.acc-ig-b svg{width:15px;height:15px;flex:none;color:var(--brand)}
-.acc-ig-b .acc-ig-go{width:12px;height:12px;color:var(--ll-slate);opacity:0;margin-left:-4px;transform:rotate(-45deg) translateX(-3px);transition:opacity .2s,transform .2s var(--ll-ease),margin .2s var(--ll-ease)}
-.acc-ig-b:hover{box-shadow:inset 0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 5%,#fff)}
-.acc-ig-b:hover .acc-ig-go{opacity:1;margin-left:0;transform:rotate(-45deg)}
-.acc-ig-b:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .acc-li-ig{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
 .acc-li-ig>.acc-row{min-width:0}
-/* creators list: small round icon links, brand colour on hover */
-.acc-ig{--brand:#d62976;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--ll-slate);box-shadow:inset 0 0 0 1px var(--ll-rule);transition:color .2s,box-shadow .2s,background-color .2s}
-.acc-ig--yt{--brand:#e00000}
-.acc-ig svg{width:15px;height:15px}
-.acc-ig:hover{color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 6%,#fff)}
-.acc-ig--none{box-shadow:none;pointer-events:none}
-.acc-socials{display:flex;gap:6px}
-.acc-ig:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+/* Instagram and YouTube logos: under a creator's name, and at the end of each creator row */
+.acc-logos{display:inline-flex;align-self:flex-start;align-items:center;gap:10px}
+.acc-logo{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;transition:transform .2s var(--ll-ease),filter .2s}
+.acc-logo svg{display:block;width:26px;height:26px}
+.acc-logo:hover{transform:translateY(-1px) scale(1.08);filter:drop-shadow(0 3px 6px rgba(18,18,18,.18))}
+.acc-logo:active{transform:scale(.96)}
+.acc-logo:focus-visible{outline:2px solid var(--ll-ink-text);outline-offset:2px}
+.acc-logos--list{gap:8px}
+.acc-logos--list .acc-logo{width:24px;height:24px}
+.acc-logos--list .acc-logo svg{width:22px;height:22px}
+.acc-logo--none{pointer-events:none}
 .acc-mast-s{align-self:start}
 
 .acc-band{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0;padding:32px;border-radius:var(--r-lg);background:var(--ll-ink-900);color:var(--ll-white)}
