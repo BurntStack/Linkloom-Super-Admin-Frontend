@@ -72,6 +72,32 @@ Each item: `id, title, body, kind (verify|report|dispute|bids|payment|campaign|a
 - Measure the requested **under 10 ms** target from browser request dispatch to response receipt. Report server request duration separately, including authorization and database commit. As a proposed benchmark, report p50, p95 and p99 under representative load, with client region, concurrency and cold-start results. Network latency can exceed the target on its own.
 - Verify with disposable creator and brand accounts. Cover authorization failures, blocked deletion, duplicate submissions, session invalidation and read-after-delete. Include timing results with the backend implementation.
 
+### Add a creator or brand account
+
+The Accounts screen has an **Add user** button (Super admin only). It calls:
+
+```
+POST /v1/admin/users/
+{
+  "accountType": "creator" | "brand",
+  "fullName": "Asha Rao",                 // the creator, or the brand's contact person
+  "brandName": "Acme Foods",              // brands only
+  "email": "asha@example.com",            // lower-cased by the console
+  "phone": "9876543210",                  // optional; 10 digits, may start with +91
+  "sendInvite": true,                     // true: email a set-password link; false: "password" is given
+  "password": "temporary-pass",           // only when sendInvite is false; min 8 characters
+  "reason": "Onboarding a partner: ...",
+  "note": "..."
+}
+```
+
+- Allow only `super_admin`; return 403 for other roles.
+- Create the user with role `creator` or `brand`, plus its creator or brand profile, exactly as the website's sign-up would. Do **not** mark KYC or business verification as done.
+- `sendInvite: true`: email a single-use link to set the password (expiry of your choosing). `sendInvite: false`: set the given password and require a change at first sign-in (for example `mustChangePassword: true`). Never email the temporary password.
+- Return `201` with `{ userId, profileId, accountType, email, inviteSentTo?, inviteExpiresAt? }`. The console opens the new account's page using `profileId`.
+- Errors in the usual envelope: 400 with field errors in `details` (`email`, `phone`, `password`, `brandName`, `fullName`), 409 if the email (or phone) is already used by any account, including a deleted one that still holds it.
+- Audit log: action `account.create` with actor, new user ID, account type, reason and note. Never log the password.
+
 ## 6. Marketplace / moderation
 - Campaign: `id, title, brand { id, name }, platform, budgetMin, budgetMax, bidCount, createdAt, closesAt, status (lifecycle), moderationStatus (pending_review|live|flagged|hidden|rejected|removed), flagCount, ruleBroken`.
 - Bid alert: `id, pattern, detail, risk (0-100), accounts, createdAt, status`.

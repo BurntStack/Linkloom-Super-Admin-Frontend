@@ -15,6 +15,8 @@ export const api = {
   updateCreator: (id, body) => patch(`${A}/users/creators/${e(id)}/`, body),
   brands: (q, cursor) => page(`${A}/users/brands/`, { query: q, cursor }),
   brand: id => get(`${A}/users/brands/${e(id)}/`),
+  /* a Super admin adds a creator or brand: { accountType, fullName, brandName?, email, phone?, sendInvite, password?, reason, note } */
+  createUser: body => post(`${A}/users/`, body),
   deleteUser: (userId, body) => request(`${A}/users/${e(userId)}/`, { method: 'DELETE', body }),
   suspend: (userId, body) => post(`${A}/users/${e(userId)}/suspend/`, body),
   reactivate: (userId, body) => post(`${A}/users/${e(userId)}/reactivate/`, body),
@@ -105,6 +107,7 @@ const AREAS = {
   campaigns: ['super_admin', 'trust_safety'],
   moderation: ['super_admin', 'trust_safety'],
   deleteUser: ['super_admin'],
+  addUser: ['super_admin'],                           // adding a creator or brand account
   accounts: ['super_admin', 'trust_safety'],
   catalog: ['super_admin', 'trust_safety'],           // categories, featured order, badges and tags
   finance: ['super_admin', 'finance'],                 // reading orders, disputes, summaries, payouts

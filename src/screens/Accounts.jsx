@@ -8,6 +8,7 @@
    - POST  /v1/admin/users/<user_id>/suspend/ { reason, note } · reactivate/ { reason } · password-reset/ { reason, note }
    - GET   /v1/admin/users/<user_id>/sessions/ · POST .../sessions/revoke/ { reason, sessionId? }
    - GET   /v1/admin/system/audit-log/?targetId=<id>     admin history for this account
+   - POST  /v1/admin/users/ { accountType, fullName, brandName?, email, phone?, sendInvite, password?, reason, note }   add a creator or brand (Super admin)
    Classes are .acc-*. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import L, { data } from '../lib/core.js';
@@ -57,6 +58,71 @@ const StPill = ({ a }) => (susp(a) ? <span className="pill pill-err"><Icon n="al
 /* a 404 on an account action means the backend has no user with that id: say which id */
 const onUser = (a, p) => p.catch(e => { if (e && e.status === 404) { e.status = 0; e.code = 'USER_NOT_FOUND'; e.message = `The backend has no user account with id ${a.userId}.`; } throw e; });
 
+/* ---------- add a creator or brand (Super admin) ----------
+   The account is made as if they had signed up themselves: verification still starts as not done. They either get an
+   email with a link to set their password, or the admin sets a temporary one and shares it; it must be changed at the
+   first sign-in. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE = /^(\+?91)?[6-9]\d{9}$/;
+const MIN_PW = 8;
+const profileIdOf = r => str(r && pick(r.profileId, r.creatorId, r.brandId, r.profile && r.profile.id, r.creator && r.creator.id, r.brand && r.brand.id));
+function NewUserFields({ x, set }) {
+  const isB = x.type === 'brand';
+  const radios = (k, legend, opts) => (
+    <fieldset className="adm-fs"><legend className="t-label">{legend}</legend>
+      <div className="adm-reasons" role="radiogroup">{opts.map(([v, t]) => <label className="adm-r" key={v}><input type="radio" name={'nu-' + k} value={v} checked={x[k] === v} onChange={() => set(k, v)} /><span>{t}</span></label>)}</div></fieldset>
+  );
+  const field = (k, lab, props = {}, opt) => (
+    <div className="field"><label htmlFor={'nu-' + k}>{lab}{opt ? <span className="adm-opt">Optional</span> : null}</label>
+      <input className="input" id={'nu-' + k} value={x[k] || ''} onChange={e => set(k, e.target.value)} {...props} /></div>
+  );
+  return <>
+    {radios('type', 'Account type', [['creator', 'Creator'], ['brand', 'Brand']])}
+    {isB ? field('brandName', 'Brand name', { autoComplete: 'organization', maxLength: 120 }) : null}
+    {field('fullName', isB ? 'Contact person' : 'Full name', { autoComplete: 'off', maxLength: 120 })}
+    {field('email', isB ? 'Work email' : 'Email', { type: 'email', autoComplete: 'off', spellCheck: false, maxLength: 254 })}
+    {field('phone', 'Mobile number', { type: 'tel', inputMode: 'tel', autoComplete: 'off', maxLength: 16, placeholder: '98765 43210' }, true)}
+    {radios('access', 'How they sign in', [['invite', 'Email them a link to set a password'], ['password', 'Set a temporary password']])}
+    {x.access === 'password' ? <>
+      {field('password', 'Temporary password', { type: 'password', autoComplete: 'new-password', maxLength: 128 })}
+      <p className="acc-nu-n"><Icon n="info" /><span>{`At least ${MIN_PW} characters. Share it with them yourself; Linkloom does not send it. They must change it the first time they sign in.`}</span></p>
+    </> : null}
+  </>;
+}
+function addUser(type, after) {
+  confirm({
+    title: 'Add a creator or brand', cta: 'Add account',
+    lead: <p>The account works as if they had signed up themselves. Verification is not done for them: they complete it in the app like anyone else.</p>,
+    reasons: ['Onboarding a partner', 'Could not sign up on their own', 'Moving from an old account'],
+    init: { type, access: 'invite', fullName: '', brandName: '', email: '', phone: '', password: '' },
+    extra: props => <NewUserFields {...props} />,
+    validate: ({ x }) => {
+      const isB = x.type === 'brand';
+      if (isB && !x.brandName.trim()) return 'Enter the brand name.';
+      if (!x.fullName.trim()) return isB ? 'Enter the contact person\'s name.' : 'Enter their full name.';
+      if (!EMAIL.test(x.email.trim())) return 'Enter a valid email address.';
+      if (x.phone.trim() && !PHONE.test(x.phone.replace(/[\s-]/g, ''))) return 'Enter a 10-digit Indian mobile number, or leave it empty.';
+      if (x.access === 'password' && x.password.length < MIN_PW) return `The temporary password needs at least ${MIN_PW} characters.`;
+      return '';
+    },
+    run: async ({ x, note, text }) => {
+      const isB = x.type === 'brand', phone = x.phone.replace(/[\s-]/g, '');
+      const res = await api.createUser({
+        accountType: x.type, fullName: x.fullName.trim(), ...(isB ? { brandName: x.brandName.trim() } : {}),
+        email: x.email.trim().toLowerCase(), ...(phone ? { phone } : {}),
+        sendInvite: x.access === 'invite', ...(x.access === 'password' ? { password: x.password } : {}),
+        reason: text, note
+      }).catch(e => {
+        if (e && (e.status === 404 || e.status === 405)) { e.status = 0; e.message = 'The backend cannot add accounts yet. Ask the backend team to add POST /v1/admin/users/ (see docs/BACKEND-REQUIREMENTS.md).'; }
+        throw e;
+      });
+      return { res, x };
+    },
+    toast: ({ x }) => (x.access === 'invite' ? `Account added · Invite sent to ${x.email.trim().toLowerCase()}` : 'Account added · Logged to audit'),
+    done: ({ res, x }) => { const id = profileIdOf(res); after(x.type); if (id) window.location.hash = `${x.type}-${id}`; }
+  });
+}
+
 /* ---------- list ---------- */
 const QF = {
   creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro'), { badge: 'Verified Pro' }], ['feat', 'Featured', c => c.featured, { featured: 'true' }], ['kyc', 'KYC not done', c => c.kyc !== 'verified', { kyc: 'not_verified' }], ['rep', 'Has reports', c => c.reports > 0, { hasReports: 'true' }]],
@@ -88,8 +154,9 @@ function List() {
       <header className="page-h acc-head">
         <div className="t"><p className="t-eyebrow">Accounts</p><h1 className="t-h1">People and brands on Linkloom</h1>
           <p className="muted">{total != null ? `${total} ${isC ? 'creators' : 'brands'}` : `${all.length}${p.next ? '+' : ''} ${isC ? 'creators' : 'brands'}`}{nSusp ? `, ${nSusp} suspended` : ''}. Changes here are logged.</p></div>
-        <div className="acc-search"><Icon n="search" /><label className="sr-only" htmlFor="accQ">Search accounts</label>
+        <div className="acc-head-a"><div className="acc-search"><Icon n="search" /><label className="sr-only" htmlFor="accQ">Search accounts</label>
           <input className="input" id="accQ" type="search" autoComplete="off" spellCheck="false" placeholder="Name, @handle, city or GSTIN" value={q} onChange={e => setQ(e.target.value)} /></div>
+        {can('addUser') ? <Lq className="lq-p acc-add" onClick={() => addUser(u.tab, t => { if (u.tab !== t) set(() => { u.tab = t; u.f = []; }); else p.reload(); })}><Icon n="plus" className="ic" />Add user</Lq> : null}</div>
       </header>
       <div className="acc-bar">
         <div className="seg acc-seg" role="group" aria-label="Account type">
@@ -137,9 +204,9 @@ function History({ a, bump }) {
   const r = allowed ? h : null;
   const rows = r && r.data ? r.data : [];
   return (
-    <section className="acc-sec" aria-labelledby="accHist"><h2 className="t-h3" id="accHist">Admin history</h2>
+    <section className="acc-sec" aria-labelledby="accHist"><h2 className="t-h3 acc-hist-h" id="accHist">Admin history{rows.length ? <span className="acc-hist-n num">{rows.length}</span> : null}</h2>
       {!r ? <p className="muted">{`Reading the audit log needs the ${whoCan('audit')} role.`}</p> : r.err ? <p className="muted">{errText(r.err)}</p> : !r.data ? <p className="muted">Loading.</p>
-        : rows.length ? <ol className="acc-hist">{rows.map((e, i) => <li key={e.id || i}><span className="acc-hist-a">{auditLabel(e.action)}</span><span className="acc-hist-d">{e.detail}</span><span className="acc-hist-w num">{e.who} · {e.at ? L.fmtDate(e.at) : ''}{e.hash ? <> · <code>{e.hash.slice(0, 8)}</code></> : null}</span></li>)}</ol>
+        : rows.length ? <div className="acc-hist-box no-anchor" tabIndex={0} role="region" aria-labelledby="accHist"><ol className="acc-hist">{rows.map((e, i) => <li key={e.id || i}><span className="acc-hist-a">{auditLabel(e.action)}</span>{e.detail ? <span className="acc-hist-d">{e.detail}</span> : null}<span className="acc-hist-w num">{e.who} · {e.at ? L.fmtDate(e.at) : ''}{e.hash ? <> · <code>{e.hash.slice(0, 8)}</code></> : null}</span></li>)}</ol></div>
         : <p className="muted">No admin actions on this account yet.</p>}
       {can('audit') ? <a className="btn-q" href="#audit"><Icon n="shield" />Full audit log</a> : null}</section>
   );

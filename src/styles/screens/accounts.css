@@ -2,7 +2,11 @@
 
 /* ---------- list ---------- */
 .acc-head{align-items:flex-end}
-.acc-search{position:relative;flex:0 1 400px;min-width:min(100%,280px)}
+.acc-head-a{display:flex;align-items:center;gap:12px;flex:0 1 560px;min-width:min(100%,280px)}
+.acc-search{position:relative;flex:1 1 auto;min-width:0}
+.acc-add{flex:none}
+.acc-nu-n{display:flex;align-items:flex-start;gap:8px;margin-top:-12px;font-size:13px;line-height:18px;color:var(--ll-slate)}
+.acc-nu-n svg{width:16px;height:16px;flex:none;margin-top:1px}
 .acc-search svg{position:absolute;left:16px;top:50%;width:20px;height:20px;margin-top:-10px;color:var(--ll-slate);pointer-events:none}
 .acc-search .input{padding-left:48px;border-radius:var(--r-full)}
 .acc-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px}
@@ -129,7 +133,17 @@
 .acc-sess-t span{font-size:12px;line-height:16px;color:var(--ll-slate)}
 .acc-sess .btn-q{font-size:13px}
 
-/* admin history */
+/* admin history: a widget with its own scroll; the page stays put while the cursor is inside it */
+.acc-hist-h{display:flex;align-items:center;gap:8px}
+.acc-hist-n{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 8px;border-radius:var(--r-full);background:var(--ll-paper-raised);font-weight:600;font-size:12px;line-height:1;color:var(--ll-slate)}
+.acc-hist-box{max-height:min(440px,55vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--ll-rule) transparent;
+  padding:20px 16px 8px 20px;border-radius:var(--r-md);background:var(--ll-white);box-shadow:inset 0 0 0 1px var(--ll-rule);
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 22px),transparent)}
+.acc-hist-box:focus-visible{outline:2px solid var(--ll-violet);outline-offset:2px}
+.acc-hist-box::-webkit-scrollbar{width:8px}
+.acc-hist-box::-webkit-scrollbar-thumb{background:var(--ll-rule);border-radius:8px}
+.acc-hist-box:hover::-webkit-scrollbar-thumb{background:var(--ll-mist)}
+.acc-hist li:last-child{padding-bottom:12px}
 .acc-hist{display:flex;flex-direction:column;border-left:1.5px solid var(--ll-rule);margin-left:4px}
 .acc-hist li{position:relative;display:flex;flex-direction:column;gap:2px;padding:0 0 16px 20px}
 .acc-hist li::before{content:"";position:absolute;left:-5px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--self);box-shadow:0 0 0 1.5px var(--ll-ink-text)}
@@ -180,7 +194,7 @@
 }
 @media (max-width:900px){ .acc-st{padding-right:0;border-right:0} }
 @media (max-width:700px){
-  .acc-search{flex-basis:100%}
+  .acc-head-a{flex-basis:100%}
   .acc-bar{gap:12px}
   .acc-seg{width:100%}
   .acc-count{margin-top:-8px}

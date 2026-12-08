@@ -332,13 +332,26 @@ export function toPayout(p) {
 }
 
 /* ---------- audit, admins, sessions ---------- */
+/* an audit entry's details may be text or an object ({ reason, note } or { ip, userAgent, ... }): make it one line,
+   leaving out ids, hashes and anything secret */
+const HIDE = /(^id$|Id$|_id$|hash|token|password|secret|otp|code$)/i;
+const nice = k => String(k).replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+function detailText(v) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'object') return String(v);
+  if (Array.isArray(v)) return v.map(detailText).filter(Boolean).join(', ');
+  const words = [v.reason, v.note, v.message, v.description, v.summary].filter(x => typeof x === 'string' && x.trim());
+  if (words.length) return [...new Set(words)].join(' · ');
+  return Object.entries(v).filter(([k, x]) => !HIDE.test(k) && x != null && x !== '' && typeof x !== 'object')
+    .slice(0, 3).map(([k, x]) => `${nice(k)}: ${typeof x === 'boolean' ? (x ? 'yes' : 'no') : x}`).join(' · ');
+}
 export function toAudit(e) {
   const tt = str(pick(e.targetType, e.entityType, e.resourceType)), ti = str(pick(e.targetId, e.entityId, e.resourceId));
   return {
     id: str(pick(e.id, e.seq, e.sequence)), seq: num(pick(e.seq, e.sequence, e.index)), at: str(pick(e.at, e.createdAt, e.timestamp)),
     who: str(pick(nameOf(e.who), nameOf(e.actor), nameOf(e.admin), nameOf(e.performedBy), 'System')), whoId: str(pick(e.actorId, idOf(e.actor))),
     action: str(pick(e.action, e.event, e.verb, e.type)), target: str(pick(typeof e.target === 'string' ? e.target : '', e.targetLabel, nameOf(obj(e.target)), [tt, ti].filter(Boolean).join(' '))),
-    detail: str(pick(e.detail, e.reason, e.note, e.details && typeof e.details === 'string' ? e.details : '')),
+    detail: str(pick(detailText(e.detail), detailText(e.reason), detailText(e.note), detailText(e.details))),
     prev: str(pick(e.prev, e.prevHash, e.previousHash)), hash: str(pick(e.hash, e.entryHash)), ip: str(e.ip), raw: e
   };
 }
