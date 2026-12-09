@@ -121,12 +121,41 @@ export const patch = async (path, body = {}, o = {}) => (await request(path, { .
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = crypto.getRandomValues(new Uint8Array(1))[0] & 15; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
 
+/* Paging. The API's own convention is meta.nextCursor, but some lists answer like Django REST pages instead (a total,
+   and a next link, page number or offset, sometimes inside data rather than meta). Without reading those, a list
+   stopped at its first page ("50 of 60"). A cursor here is the API's cursor string, or the query for the next page. */
+const curQuery = cursor => (!cursor ? {} : typeof cursor === 'object' ? cursor : { cursor });
+const rowsOf = data => (Array.isArray(data) ? data : Array.isArray(data && data.results) ? data.results : Array.isArray(data && data.items) ? data.items : []);
+/* the meta, with the paging fields a wrapped page carries in data ({ count, next, results }) */
+const metaOf = (data, meta) => {
+  const d = data && !Array.isArray(data) && typeof data === 'object' ? Object.fromEntries(Object.entries(data).filter(([, v]) => v == null || typeof v !== 'object')) : {};
+  return { ...d, ...(meta || {}) };
+};
+const N = v => (v == null || v === '' ? NaN : Number(v));
+function nextOf(m, cursor, n, limit) {
+  if (m.hasMore === false || !n) return null;
+  if (m.nextCursor) return m.nextCursor;
+  const link = m.next || (m.links && m.links.next);
+  if (typeof link === 'string' && link) {
+    if (!/[?/]/.test(link)) return link;   // a bare cursor
+    try { const p = Object.fromEntries(new URL(link, location.href).searchParams); delete p.limit; if (Object.keys(p).length) return p; } catch (e) { /* not a link */ }
+  }
+  const at = curQuery(cursor), total = N(m.total ?? m.count ?? m.totalCount ?? m.totalItems);
+  const pages = N(m.totalPages ?? m.pages ?? m.numPages), pageNo = N(m.page ?? m.currentPage ?? at.page);
+  if (Number.isFinite(pageNo) || Number.isFinite(pages)) {
+    const p = Number.isFinite(pageNo) ? pageNo : 1;
+    const more = Number.isFinite(pages) ? p < pages : Number.isFinite(total) ? p * N(m.limit ?? m.pageSize ?? limit) < total : m.hasMore === true;
+    return more ? { page: p + 1 } : null;
+  }
+  const seen = (Number.isFinite(N(at.offset)) ? N(at.offset) : Number.isFinite(N(m.offset)) ? N(m.offset) : 0) + n;
+  return (Number.isFinite(total) && seen < total) || m.hasMore === true ? { offset: seen } : null;
+}
+
 /* One page of a list: { rows, meta, next } (next is the cursor for the page after, or null). */
 export async function page(path, { query, cursor, limit = 25, signal } = {}) {
-  const { data, meta } = await request(path, { query: { limit, ...query, ...(cursor ? { cursor } : {}) }, signal });
-  const rows = Array.isArray(data) ? data : Array.isArray(data && data.results) ? data.results : Array.isArray(data && data.items) ? data.items : [];
-  const m = meta || {};
-  return { rows, meta: m, next: m.hasMore === false ? null : (m.nextCursor || m.next || null) };
+  const { data, meta } = await request(path, { query: { limit, ...query, ...curQuery(cursor) }, signal });
+  const rows = rowsOf(data), m = metaOf(data, meta);
+  return { rows, meta: m, next: nextOf(m, cursor, rows.length, limit) };
 }
 
 /* Every page of a list, up to max items. */
@@ -134,9 +163,10 @@ export async function list(path, { query, signal, max = 500, auth: useAuth } = {
   const out = [];
   let cursor = null;
   do {
-    const { data, meta } = await request(path, { query: { limit: 50, ...query, ...(cursor ? { cursor } : {}) }, signal, auth: useAuth });
-    out.push(...(Array.isArray(data) ? data : []));
-    cursor = meta && meta.hasMore !== false ? meta.nextCursor || null : null;
+    const { data, meta } = await request(path, { query: { limit: 50, ...query, ...curQuery(cursor) }, signal, auth: useAuth });
+    const rows = rowsOf(data);
+    out.push(...rows);
+    cursor = nextOf(metaOf(data, meta), cursor, rows.length, 50);
   } while (cursor && out.length < max);
   return out;
 }

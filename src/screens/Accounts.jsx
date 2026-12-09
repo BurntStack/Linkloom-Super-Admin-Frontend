@@ -118,7 +118,9 @@ function List() {
   const rows = all.filter(a => byStatus(a) && (!g || genderOf(a) === g) && fs.every(f => f[2](a)));
   /* gender is not on the server for most creators yet: say so rather than show an unexplained empty list */
   const noGender = g && all.length > 0 && !all.some(a => genderOf(a));
-  const total = !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
+  /* once every page is in, count what loaded (the server's total can leave out suspended or deleted accounts); while
+     pages are still coming, the server's total if it gives one */
+  const total = !p.next && !p.loading ? all.length : !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
   const nSusp = all.filter(a => !a.deleted && susp(a)).length, nDel = all.filter(a => a.deleted).length;
   useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };
