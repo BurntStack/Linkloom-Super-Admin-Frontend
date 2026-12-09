@@ -185,6 +185,9 @@ admin endpoints can fix:
   see them only if `GET /v1/admin/users/creators/<id>/` returns them (section 11).
 - **Accounts list**: please put `followers` (total across platforms), `handle` (primary platform) and `city` on every
   item of `GET /v1/admin/users/creators/`. The console now takes them from the first 100 public creators only.
+- **Gender filter**: the Accounts list has Female / Male filters for creators. It sends `?gender=female|male` to
+  `GET /v1/admin/users/creators/` and also checks `gender` on each item, so please store `gender` (section 11), return
+  it on every list item, and accept the `gender` query parameter.
 - **Followers per platform** on the admin creator record: `instagram` and `youtube` as `{ handle, url, followersCount,
   avgViews, engagementRate, verified }`, plus a total `followers` and `engagementRate`.
 - **Public-profile fields** on the admin creator record too: `slug, verified, rating, reviewCount, repliesWithin,

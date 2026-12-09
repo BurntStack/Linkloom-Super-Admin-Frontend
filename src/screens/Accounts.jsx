@@ -25,7 +25,7 @@ import { confirm, LogLine } from '../components/Confirm.jsx';
 import { addUser } from '../components/AddUser.jsx';
 import { useLoad, usePaged, More, Failed, Loading, Fields, Lists, errText, inr, when } from '../components/Admin.jsx';
 
-const ui = () => (data.ui.accounts = data.ui.accounts || { tab: 'creator', q: '', status: 'all', f: [] });
+const ui = () => (data.ui.accounts = data.ui.accounts || { tab: 'creator', q: '', status: 'all', f: [], gender: '' });
 const BADGES = [['Verified Pro', 'Verified KYC and 5+ approved jobs'], ['Top rated', 'Rated 4.7 or more by brands'], ['Rising', 'Fast-growing new creator']];
 const KYC = { verified: ['pill-ok', 'check', 'Verified'], under_review: ['pill-info', 'clock', 'In review'], action_needed: ['pill-warn', 'info', 'Action needed'], rejected: ['pill-err', 'alert', 'Rejected'], not_started: ['pill-paper', 'minus', 'Not verified'] };
 const KycPill = ({ k }) => { const m = KYC[k] || KYC.not_started; return <span className={`pill ${m[0]}`}><Icon n={m[1]} />{m[2]}</span>; };
@@ -84,6 +84,12 @@ const QF = {
 /* status chips. "Not verified": any account (active or suspended, not deleted) whose ID / business check is not approved */
 const STATUS = [['all', 'Any status'], ['unverified', 'Not verified'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']];
 const UNV_Q = { creator: { kyc: 'not_verified' }, brand: { verified: 'false' } };
+/* creators only, beside Not verified: one at a time, press again to clear. Gender is read from the record (or its account) */
+const GENDER = [['female', 'Female'], ['male', 'Male']];
+const genderOf = c => {
+  const r = c.raw || {}, g = lc(pick(r.gender, r.user && r.user.gender, r.profile && r.profile.gender));
+  return /^(f|female|woman)$/.test(g) ? 'female' : /^(m|male|man)$/.test(g) ? 'male' : g;
+};
 function List() {
   const root = useRef(null);
   const rerender = useRerender();
@@ -93,7 +99,8 @@ function List() {
   const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
   /* Any status, Not verified and Deleted ask the backend for every status (Not verified adds the verification filter) */
   const wide = u.status === 'all' || u.status === 'deleted' || u.status === 'unverified';
-  const query = Object.assign({ limit: 50, q: u.q, status: wide ? '' : u.status }, u.status === 'unverified' ? UNV_Q[u.tab] : null, ...fs.map(f => f[3]));
+  const g = isC ? u.gender || '' : '';
+  const query = Object.assign({ limit: 50, q: u.q, status: wide ? '' : u.status }, u.status === 'unverified' ? UNV_Q[u.tab] : null, g ? { gender: g } : null, ...fs.map(f => f[3]));
   const fetcher = isC ? api.creators : api.brands;
   const p = usePaged(wide ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query, view: u.status });
   /* load every page at once, so the list and its count show everyone (up to 2,000 accounts) */
@@ -108,12 +115,14 @@ function List() {
   const all = loaded.filter(Boolean).map(a => { a.deleted = isDeletedAccount(a); return a; });
   const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted : u.status === 'unverified' ? !a.deleted && (isC ? a.kyc : a.verify) !== 'verified' : !a.deleted && (u.status === 'suspended') === susp(a));
   /* the same filters again here, in case the backend ignores one */
-  const rows = all.filter(a => byStatus(a) && fs.every(f => f[2](a)));
+  const rows = all.filter(a => byStatus(a) && (!g || genderOf(a) === g) && fs.every(f => f[2](a)));
+  /* gender is not on the server for most creators yet: say so rather than show an unexplained empty list */
+  const noGender = g && all.length > 0 && !all.some(a => genderOf(a));
   const total = !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
   const nSusp = all.filter(a => !a.deleted && susp(a)).length, nDel = all.filter(a => a.deleted).length;
   useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };
-  const dirty = u.q || u.status !== 'all' || u.f.length;
+  const dirty = u.q || u.status !== 'all' || u.f.length || g;
   return (
     <div className="view-in acc" ref={root}>
       <header className="page-h acc-head">
@@ -128,11 +137,15 @@ function List() {
           <button type="button" aria-pressed={isC} onClick={() => set(() => { u.tab = 'creator'; u.f = []; })}><i className="dot acc-dot-c"></i>Creators</button>
           <button type="button" aria-pressed={!isC} onClick={() => set(() => { u.tab = 'brand'; u.f = []; })}><i className="dot acc-dot-b"></i>Brands</button>
         </div>
-        <div className="chips acc-st" role="group" aria-label="Status">{STATUS.map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>)}</div>
+        <div className="chips acc-st" role="group" aria-label={isC ? 'Status and gender' : 'Status'}>{STATUS.flatMap(([k, t]) => [
+          <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>,
+          ...(k === 'unverified' && isC ? GENDER.map(([gk, gt]) => <button className="chip" type="button" key={'g-' + gk} aria-pressed={g === gk} onClick={() => set(() => { u.gender = g === gk ? '' : gk; })}>{gt}</button>) : [])
+        ])}</div>
         <div className="chips acc-qf" role="group" aria-label="Filters">{QF[u.tab].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.f.includes(k)} onClick={() => set(() => { u.f = u.f.includes(k) ? u.f.filter(x => x !== k) : [...u.f, k]; })}>{t}</button>)}</div>
       </div>
       <div className="acc-count"><p aria-live="polite"><b>{rows.length}</b>{` of ${total != null ? total : all.length} ${isC ? 'creators' : 'brands'}`}</p>
-        <button className="btn-q" type="button" hidden={!dirty} onClick={() => { setQ(''); set(() => { u.q = ''; u.status = 'all'; u.f = []; }); }}>Clear filters</button></div>
+        <button className="btn-q" type="button" hidden={!dirty} onClick={() => { setQ(''); set(() => { u.q = ''; u.status = 'all'; u.f = []; u.gender = ''; }); }}>Clear filters</button></div>
+      {noGender ? <p className="muted">No creator record has a gender yet. The backend does not store it, so this filter matches no one until it does.</p> : null}
       {p.err ? <Failed err={p.err} retry={p.reload} what={isC ? 'Creators' : 'Brands'} /> : p.loading ? <Loading what={isC ? 'creators' : 'brands'} /> :
         <ul className="acc-list no-anchor">{rows.length ? rows.map(a => isC ? <CRow c={a} key={a.id} /> : <BRow b={a} key={a.id} />)
           : <li className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${isC ? 'creators' : 'brands'} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>}
