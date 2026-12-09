@@ -15,8 +15,9 @@ export const api = {
   updateCreator: (id, body) => patch(`${A}/users/creators/${e(id)}/`, body),
   brands: (q, cursor) => page(`${A}/users/brands/`, { query: q, cursor }),
   brand: id => get(`${A}/users/brands/${e(id)}/`),
-  /* a Super admin adds a creator or brand: { accountType, fullName, brandName?, email, phone?, sendInvite, password?, reason, note } */
-  createUser: body => post(`${A}/users/`, body),
+  /* a Super admin adds a creator or brand: { accountType, fullName, brandName?, email, phone?, sendInvite, password?, reason, note, profile } */
+  /* strict: an unknown field is an error here, never dropped (the onboarding profile must not vanish silently) */
+  createUser: async body => (await request(`${A}/users/`, { method: 'POST', body, strict: true })).data,
   deleteUser: (userId, body) => request(`${A}/users/${e(userId)}/`, { method: 'DELETE', body }),
   suspend: (userId, body) => post(`${A}/users/${e(userId)}/suspend/`, body),
   reactivate: (userId, body) => post(`${A}/users/${e(userId)}/reactivate/`, body),

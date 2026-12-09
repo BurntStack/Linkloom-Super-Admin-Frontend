@@ -22,6 +22,7 @@ import Av, { photoOf } from '../components/Av.jsx';
 import Icon from '../components/Icon.jsx';
 import Lq from '../components/Lq.jsx';
 import { confirm, LogLine } from '../components/Confirm.jsx';
+import { addUser } from '../components/AddUser.jsx';
 import { useLoad, usePaged, More, Failed, Loading, Fields, Lists, errText, inr, when } from '../components/Admin.jsx';
 
 const ui = () => (data.ui.accounts = data.ui.accounts || { tab: 'creator', q: '', status: 'all', f: [] });
@@ -58,70 +59,7 @@ const StPill = ({ a }) => (susp(a) ? <span className="pill pill-err"><Icon n="al
 /* a 404 on an account action means the backend has no user with that id: say which id */
 const onUser = (a, p) => p.catch(e => { if (e && e.status === 404) { e.status = 0; e.code = 'USER_NOT_FOUND'; e.message = `The backend has no user account with id ${a.userId}.`; } throw e; });
 
-/* ---------- add a creator or brand (Super admin) ----------
-   The account is made as if they had signed up themselves: verification still starts as not done. They either get an
-   email with a link to set their password, or the admin sets a temporary one and shares it; it must be changed at the
-   first sign-in. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE = /^(\+?91)?[6-9]\d{9}$/;
-const MIN_PW = 8;
-const profileIdOf = r => str(r && pick(r.profileId, r.creatorId, r.brandId, r.profile && r.profile.id, r.creator && r.creator.id, r.brand && r.brand.id));
-function NewUserFields({ x, set }) {
-  const isB = x.type === 'brand';
-  const radios = (k, legend, opts) => (
-    <fieldset className="adm-fs"><legend className="t-label">{legend}</legend>
-      <div className="adm-reasons" role="radiogroup">{opts.map(([v, t]) => <label className="adm-r" key={v}><input type="radio" name={'nu-' + k} value={v} checked={x[k] === v} onChange={() => set(k, v)} /><span>{t}</span></label>)}</div></fieldset>
-  );
-  const field = (k, lab, props = {}, opt) => (
-    <div className="field"><label htmlFor={'nu-' + k}>{lab}{opt ? <span className="adm-opt">Optional</span> : null}</label>
-      <input className="input" id={'nu-' + k} value={x[k] || ''} onChange={e => set(k, e.target.value)} {...props} /></div>
-  );
-  return <>
-    {radios('type', 'Account type', [['creator', 'Creator'], ['brand', 'Brand']])}
-    {isB ? field('brandName', 'Brand name', { autoComplete: 'organization', maxLength: 120 }) : null}
-    {field('fullName', isB ? 'Contact person' : 'Full name', { autoComplete: 'off', maxLength: 120 })}
-    {field('email', isB ? 'Work email' : 'Email', { type: 'email', autoComplete: 'off', spellCheck: false, maxLength: 254 })}
-    {field('phone', 'Mobile number', { type: 'tel', inputMode: 'tel', autoComplete: 'off', maxLength: 16, placeholder: '98765 43210' }, true)}
-    {radios('access', 'How they sign in', [['invite', 'Email them a link to set a password'], ['password', 'Set a temporary password']])}
-    {x.access === 'password' ? <>
-      {field('password', 'Temporary password', { type: 'password', autoComplete: 'new-password', maxLength: 128 })}
-      <p className="acc-nu-n"><Icon n="info" /><span>{`At least ${MIN_PW} characters. Share it with them yourself; Linkloom does not send it. They must change it the first time they sign in.`}</span></p>
-    </> : null}
-  </>;
-}
-function addUser(type, after) {
-  confirm({
-    title: 'Add a creator or brand', cta: 'Add account',
-    lead: <p>The account works as if they had signed up themselves. Verification is not done for them: they complete it in the app like anyone else.</p>,
-    reasons: ['Onboarding a partner', 'Could not sign up on their own', 'Moving from an old account'],
-    init: { type, access: 'invite', fullName: '', brandName: '', email: '', phone: '', password: '' },
-    extra: props => <NewUserFields {...props} />,
-    validate: ({ x }) => {
-      const isB = x.type === 'brand';
-      if (isB && !x.brandName.trim()) return 'Enter the brand name.';
-      if (!x.fullName.trim()) return isB ? 'Enter the contact person\'s name.' : 'Enter their full name.';
-      if (!EMAIL.test(x.email.trim())) return 'Enter a valid email address.';
-      if (x.phone.trim() && !PHONE.test(x.phone.replace(/[\s-]/g, ''))) return 'Enter a 10-digit Indian mobile number, or leave it empty.';
-      if (x.access === 'password' && x.password.length < MIN_PW) return `The temporary password needs at least ${MIN_PW} characters.`;
-      return '';
-    },
-    run: async ({ x, note, text }) => {
-      const isB = x.type === 'brand', phone = x.phone.replace(/[\s-]/g, '');
-      const res = await api.createUser({
-        accountType: x.type, fullName: x.fullName.trim(), ...(isB ? { brandName: x.brandName.trim() } : {}),
-        email: x.email.trim().toLowerCase(), ...(phone ? { phone } : {}),
-        sendInvite: x.access === 'invite', ...(x.access === 'password' ? { password: x.password } : {}),
-        reason: text, note
-      }).catch(e => {
-        if (e && (e.status === 404 || e.status === 405)) { e.status = 0; e.message = 'The backend cannot add accounts yet. Ask the backend team to add POST /v1/admin/users/ (see docs/BACKEND-REQUIREMENTS.md).'; }
-        throw e;
-      });
-      return { res, x };
-    },
-    toast: ({ x }) => (x.access === 'invite' ? `Account added · Invite sent to ${x.email.trim().toLowerCase()}` : 'Account added · Logged to audit'),
-    done: ({ res, x }) => { const id = profileIdOf(res); after(x.type); if (id) window.location.hash = `${x.type}-${id}`; }
-  });
-}
+/* ---------- add a creator or brand (Super admin): the onboarding sheet lives in components/AddUser.jsx ---------- */
 
 /* ---------- list ---------- */
 const QF = {
@@ -171,7 +109,7 @@ function List() {
       {p.err ? <Failed err={p.err} retry={p.reload} what={isC ? 'Creators' : 'Brands'} /> : p.loading ? <Loading what={isC ? 'creators' : 'brands'} /> :
         <ul className="acc-list no-anchor">{rows.length ? rows.map(a => isC ? <CRow c={a} key={a.id} /> : <BRow b={a} key={a.id} />)
           : <li className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${isC ? 'creators' : 'brands'} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>}
-      <More p={p} />
+      <More p={p} auto />
     </div>
   );
 }

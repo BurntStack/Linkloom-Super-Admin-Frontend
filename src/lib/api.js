@@ -102,7 +102,7 @@ const unknownFields = body => {
 };
 export async function request(path, o = {}) {
   let { res, body } = await call(path, o);
-  const drop = res.status === 400 && o.body && typeof o.body === 'object' && unknownFields(body);
+  const drop = !o.strict && res.status === 400 && o.body && typeof o.body === 'object' && unknownFields(body);
   if (drop) {
     const trimmed = Object.fromEntries(Object.entries(o.body).filter(([k]) => !drop.includes(k)));
     ({ res, body } = await call(path, { ...o, body: trimmed }));

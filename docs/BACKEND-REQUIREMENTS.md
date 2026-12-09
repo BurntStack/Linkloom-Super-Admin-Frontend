@@ -98,6 +98,29 @@ POST /v1/admin/users/
 - Errors in the usual envelope: 400 with field errors in `details` (`email`, `phone`, `password`, `brandName`, `fullName`), 409 if the email (or phone) is already used by any account, including a deleted one that still holds it.
 - Audit log: action `account.create` with actor, new user ID, account type, reason and note. Never log the password.
 
+#### Onboarding details with the new account (`profile`)
+
+The Add user sheet now collects the whole onboarding and sends it in the same call as `profile`. Empty fields are left out.
+
+Creator `profile` (same fields as `PATCH /v1/creators/me/`):
+```
+displayName, bio, location (city), languages [names], categories [names], dob (YYYY-MM-DD), gender
+  (female | male | non_binary | prefer_not_to_say), phone, primaryPlatform (instagram | youtube),
+instagram { handle, followersCount, avgViews, engagementRate }, youtube { handle, url, followersCount, avgViews },
+upiId, packages [{ title, platform, deliverables, price (paise), deliveryDays, active }], portfolio [{ url, title }]
+```
+Brand `profile` (same fields as `PATCH /v1/brands/me/`):
+```
+name, contactName, email, phone, legalName, industry, website, about, gstin, stateCode (first 2 digits of the GSTIN),
+billingAddress, city, instagram (handle), linkedin (URL)
+```
+- Validate `profile` with the same serializers the apps use, in the same transaction as the account. If any field is invalid, create nothing and return 400 with the field errors under `details.profile.<field>` (or `details["profile.<field>"]`).
+- Mark onboarding as complete when the required onboarding fields are present, so the person lands in the app instead of the onboarding screens. Otherwise they finish the missing steps themselves.
+- Do not mark KYC, follower counts or the business check as verified: they stay with the verification desk.
+- Creators must be 18 or older. Refuse a `dob` under 18 with a field error.
+- Include the saved `profile` in the audit entry (never the password or UPI ID in full).
+- Until this is built, a `profile` the backend refuses as an unknown field makes the console offer "Add the account without them".
+
 ## 6. Marketplace / moderation
 - Campaign: `id, title, brand { id, name }, platform, budgetMin, budgetMax, bidCount, createdAt, closesAt, status (lifecycle), moderationStatus (pending_review|live|flagged|hidden|rejected|removed), flagCount, ruleBroken`.
 - Bid alert: `id, pattern, detail, risk (0-100), accounts, createdAt, status`.

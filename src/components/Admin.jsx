@@ -97,7 +97,24 @@ export const Back = ({ href, children }) => <a className="btn-q adm-back" href={
 export const Seg = ({ value, opts, onChange, label: aria }) => (
   <div className="chips adm-seg" role="group" aria-label={aria}>{opts.map(([v, t, n]) => <button className="chip" type="button" aria-pressed={value === v} key={v} onClick={() => onChange(v)}>{t}{n != null ? <span className="adm-n num">{n}</span> : null}</button>)}</div>
 );
-export const More = ({ p }) => (p.next ? <div className="adm-more"><Lq className="lq-s lq-sm" onClick={p.loadMore} disabled={p.more}>{p.more ? 'Loading…' : 'Load more'}</Lq></div> : null);
+/* the next page of a list. auto: load it by itself when the end of the list scrolls near (the button stays as a
+   fallback, and for keyboard users). It also keeps going when a page adds no visible rows (filtered out here). */
+export function More({ p, auto = false }) {
+  const el = useRef(null), cur = useRef(p);
+  cur.current = p;
+  const near = () => { const n = el.current; if (!n) return false; const r = n.getBoundingClientRect(); return r.top < innerHeight + 800 && r.bottom > -800; };
+  const go = () => { const q = cur.current; if (q.next && !q.more && !q.loading && !q.err) q.loadMore(); };
+  useEffect(() => {
+    if (!auto || !el.current || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) go(); }, { rootMargin: '800px 0px' });
+    io.observe(el.current);
+    return () => io.disconnect();
+  }, [auto, !!p.next]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* after a page lands, the end may still be in view (short pages, or rows hidden here): fetch on */
+  useEffect(() => { if (auto && !p.more && p.next && near()) go(); }, [auto, p.more, p.next, p.rows.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!p.next) return null;
+  return <div className="adm-more" ref={el}><Lq className="lq-s lq-sm" onClick={p.loadMore} disabled={p.more}>{p.more ? 'Loading more…' : 'Load more'}</Lq></div>;
+}
 
 /* ---------- values ---------- */
 export const inr = v => { const p = paise(v); return p == null ? '—' : L.inr(p, { dec: p % 100 !== 0 }); };
