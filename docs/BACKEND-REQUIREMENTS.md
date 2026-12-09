@@ -105,9 +105,10 @@ The Add user sheet now collects the whole onboarding and sends it in the same ca
 Creator `profile` (same fields as `PATCH /v1/creators/me/`):
 ```
 displayName, bio, location (city), languages [names], categories [names], dob (YYYY-MM-DD), gender
-  (female | male | non_binary | prefer_not_to_say), phone, primaryPlatform (instagram | youtube),
+  (female | male | non_binary | other | prefer_not_to_say), primaryPlatform (instagram | youtube),
 instagram { handle, followersCount, avgViews, engagementRate }, youtube { handle, url, followersCount, avgViews },
-upiId, packages [{ title, platform, deliverables, price (paise), deliveryDays, active }], portfolio [{ url, title }]
+upiId, packages (up to 10) [{ title, platform, deliverables, price (paise, 100000-10000000), deliveryDays (1-90), active }], portfolio [{ url, title }]
+bio up to 2000 characters. The phone goes at the top level only, never also in profile.
 ```
 Brand `profile` (same fields as `PATCH /v1/brands/me/`):
 ```

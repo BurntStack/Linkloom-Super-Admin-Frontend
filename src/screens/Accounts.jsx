@@ -62,6 +62,21 @@ const onUser = (a, p) => p.catch(e => { if (e && e.status === 404) { e.status = 
 /* ---------- add a creator or brand (Super admin): the onboarding sheet lives in components/AddUser.jsx ---------- */
 
 /* ---------- list ---------- */
+/* "Any status": the list with no status filter, plus every suspended account on the first page, because a backend
+   may leave suspended accounts out when no status is asked for. Duplicates are dropped in the list. */
+async function everyPage(fetch, q, max = 20) {
+  const out = []; let cursor = null, n = 0;
+  do { const r = await fetch(q, cursor); out.push(...r.rows); cursor = r.next; n++; } while (cursor && n < max);
+  return out;
+}
+const anyStatus = fetch => async (q, cursor) => {
+  const r = await fetch(q, cursor);
+  if (cursor) return r;
+  const extra = await everyPage(fetch, { ...q, status: 'suspended' }).catch(() => []);
+  const seen = new Set(r.rows.map(x => str(x && x.id)));
+  const add = extra.filter(x => !seen.has(str(x && x.id)));
+  return add.length ? { ...r, rows: [...r.rows, ...add], meta: { ...r.meta, extraSuspended: add.length } } : r;
+};
 const QF = {
   creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro'), { badge: 'Verified Pro' }], ['feat', 'Featured', c => c.featured, { featured: 'true' }], ['kyc', 'KYC not done', c => c.kyc !== 'verified', { kyc: 'not_verified' }], ['rep', 'Has reports', c => c.reports > 0, { hasReports: 'true' }]],
   brand: [['ver', 'Verified', b => b.verify === 'verified', { verified: 'true' }], ['unv', 'Not verified', b => b.verify !== 'verified', { verified: 'false' }], ['spike', 'Posting spike', spike, { postingSpike: 'true' }], ['rep', 'Has reports', b => b.reports > 0, { hasReports: 'true' }]]
@@ -74,15 +89,18 @@ function List() {
   useEffect(() => { const t = setTimeout(() => { if (u.q !== q) { u.q = q; rerender(); } }, 300); return () => clearTimeout(t); }, [q]);
   const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
   const query = Object.assign({ q: u.q, status: u.status === 'all' ? '' : u.status }, ...fs.map(f => f[3]));
-  const p = usePaged(isC ? api.creators : api.brands, { tab: u.tab, ...query });
+  const fetcher = isC ? api.creators : api.brands;
+  const p = usePaged(u.status === 'all' ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query });
   const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
   const pubBy = Object.fromEntries(arr(pub.data).map(x => [str(x.id), x]));
   /* the public list knows followers, handles and city for creators brands can see: fill the gaps from it */
-  const loaded = p.rows.map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
+  const ids = new Set();
+  const loaded = p.rows.filter(x => { const id = str(x && x.id); if (!id) return true; if (ids.has(id)) return false; ids.add(id); return true; })
+    .map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
   const all = loaded.filter(a => a && !isDeletedAccount(a));
   /* the same filters again here, in case the backend ignores one */
   const rows = all.filter(a => (u.status === 'all' || (u.status === 'suspended') === susp(a)) && fs.every(f => f[2](a)));
-  const total = loaded.length === all.length ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
+  const total = loaded.length === all.length && !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
   const nSusp = all.filter(susp).length;
   useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };

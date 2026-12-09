@@ -18,7 +18,7 @@ import Lq from './Lq.jsx';
 
 const STEPS = { creator: ['Account', 'Profile', 'Platforms', 'Packages and payout', 'Review'], brand: ['Account', 'Company', 'Online', 'Review'] };
 const LANGS = ['Telugu', 'Hindi', 'English', 'Tamil', 'Kannada', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Punjabi', 'Urdu', 'Odia'];
-const GENDERS = [['', 'Choose'], ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary'], ['prefer_not_to_say', 'Prefer not to say']];
+const GENDERS = [['', 'Choose'], ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary'], ['other', 'Other'], ['prefer_not_to_say', 'Prefer not to say']];
 const INDUSTRIES = ['Fashion and apparel', 'Beauty and personal care', 'Food and beverage', 'Restaurants and cafes', 'Health and fitness', 'Technology', 'Education', 'Travel and hospitality', 'Real estate', 'Finance', 'Automotive', 'Home and lifestyle', 'Entertainment and media', 'Retail and e-commerce', 'Other'];
 const REASONS = ['Onboarding a partner', 'Could not sign up on their own', 'Moving from an old account'];
 
@@ -28,6 +28,8 @@ const UPI = /^[\w.-]{2,}@[a-z][a-z0-9.-]{1,}$/i;
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const URLRE = /^https?:\/\/[^\s.]+\.[^\s]{2,}$/i;
 const MIN_PW = 8;
+/* the backend's limits (same as the creator app) */
+const BIO_MAX = 2000, PRICE_MIN = 1000, PRICE_MAX = 100000, DAYS_MAX = 90, PACKAGES_MAX = 10;
 
 const blank = type => ({
   type, access: 'invite', fullName: '', brandName: '', email: '', phone: '', password: '',
@@ -66,7 +68,7 @@ function check(f, step) {
   }
   if (name === 'Profile') {
     if (!f.city.trim()) e.city = 'Enter the city they create from.';
-    if (f.bio.length > 300) e.bio = 'Keep the bio to 300 characters.';
+    if (f.bio.length > BIO_MAX) e.bio = `Keep the bio to ${BIO_MAX} characters.`;
     if (f.dob) { const a = ageOf(f.dob); if (a == null || a > 100) e.dob = 'Enter a real date of birth.'; else if (a < 18) e.dob = 'Creators must be 18 or older.'; }
     if (!f.languages.length) e.languages = 'Pick at least one language.';
   }
@@ -80,8 +82,10 @@ function check(f, step) {
     if (f.upi.trim() && !UPI.test(f.upi.trim())) e.upi = 'That UPI ID looks incomplete (name@bank).';
     f.packages.forEach((p, i) => {
       if (!p.title.trim()) e['pk' + i + 'title'] = 'Name the package.';
-      if (dec(p.price) == null || dec(p.price) <= 0) e['pk' + i + 'price'] = 'Enter a price in rupees.';
-      if (p.days !== '' && (int(p.days) == null || int(p.days) < 1)) e['pk' + i + 'days'] = 'Days, at least 1.';
+      const pr = dec(p.price);
+      if (pr == null || pr <= 0) e['pk' + i + 'price'] = 'Enter a price in rupees.';
+      else if (pr < PRICE_MIN || pr > PRICE_MAX) e['pk' + i + 'price'] = 'Between ₹1,000 and ₹1,00,000.';
+      if (p.days !== '' && (int(p.days) == null || int(p.days) < 1 || int(p.days) > DAYS_MAX)) e['pk' + i + 'days'] = `From 1 to ${DAYS_MAX} days.`;
     });
     f.portfolio.forEach((p, i) => { if (!URLRE.test(p.url.trim())) e['pf' + i] = 'Enter a full link starting with https://'; });
   }
@@ -105,12 +109,12 @@ function bodyOf(f, withProfile = true) {
   const isB = f.type === 'brand', phone = f.phone.replace(/[\s-]/g, ''), email = f.email.trim().toLowerCase();
   const yt = ytRef(f.ytHandle);
   const profile = isB ? {
-    name: f.brandName, contactName: f.fullName, email, phone, legalName: f.legalName, industry: f.industry, website: f.website,
+    name: f.brandName, contactName: f.fullName, email, legalName: f.legalName, industry: f.industry, website: f.website,
     about: f.about, gstin: f.gstin.toUpperCase(), stateCode: GSTIN.test(f.gstin.trim().toUpperCase()) ? f.gstin.trim().slice(0, 2) : '',
     billingAddress: f.address, city: f.bCity, instagram: igName(f.bInsta), linkedin: f.linkedin
   } : {
     displayName: f.displayName || f.fullName, bio: f.bio, location: f.city, languages: f.languages, categories: f.categories,
-    dob: f.dob, gender: f.gender, phone, primaryPlatform: f.primary,
+    dob: f.dob, gender: f.gender, primaryPlatform: f.primary,
     instagram: { handle: igName(f.igHandle), followersCount: int(f.igFollowers), avgViews: int(f.igViews), engagementRate: dec(f.igEr) },
     youtube: { handle: yt.handle, url: yt.url, followersCount: int(f.ytSubs), avgViews: int(f.ytViews) },
     upiId: f.upi,
@@ -131,7 +135,11 @@ const STEP_OF = { fullName: 'Account', brandName: 'Account', email: 'Account', p
   legalName: 'Company', industry: 'Company', website: 'Company', about: 'Company', gstin: 'Company', billingAddress: 'Company', city: 'Company', linkedin: 'Online' };
 const FIELD_OF = { location: 'city', upiId: 'upi', billingAddress: 'address', primaryPlatform: 'primary', instagram: 'igHandle', youtube: 'ytHandle' };
 /* backend details, flat ("profile.bio") or nested ({ profile: { bio: [...] } }) -> [[key, message]] */
-const flatDetails = (d, pre = '') => Object.entries(d || {}).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? flatDetails(v, pre + k + '.') : [[pre + k, [].concat(v).join(' ')]]));
+const flatDetails = (d, pre = '') => Object.entries(d || {}).flatMap(([k, v]) => {
+  if (Array.isArray(v) && v.some(x => x && typeof x === 'object')) return v.flatMap((x, i) => (x && typeof x === 'object' ? flatDetails(x, `${pre}${k}.${i}.`) : x ? [[`${pre}${k}.${i}`, String(x)]] : []));
+  if (v && typeof v === 'object' && !Array.isArray(v)) return flatDetails(v, pre + k + '.');
+  return [[pre + k, [].concat(v).join(' ')]];
+});
 
 /* ---------- the sheet ---------- */
 function AddUser({ type, close, after }) {
@@ -175,8 +183,11 @@ function AddUser({ type, close, after }) {
       if (d.length) {
         const e = {}; let first = -1;
         for (const [k, m] of d) {
-          const key = k.replace(/^profile\./, '').split('.')[0], s = STEP_OF[key];
-          const fk = FIELD_OF[key] || (isB && key === 'city' ? 'bCity' : isB && key === 'instagram' ? 'bInsta' : isB && key === 'name' ? 'brandName' : key);
+          const parts = k.replace(/^profile\./, '').split('.'), key = parts[0], s = STEP_OF[key];
+          /* one package or link: packages.<i>.<field> -> that card's field */
+          const fk = key === 'packages' && /^\d+$/.test(parts[1] || '') ? 'pk' + parts[1] + ({ deliveryDays: 'days' }[parts[2]] || parts[2] || 'title')
+            : key === 'portfolio' && /^\d+$/.test(parts[1] || '') ? 'pf' + parts[1]
+            : FIELD_OF[key] || (isB && key === 'city' ? 'bCity' : isB && key === 'instagram' ? 'bInsta' : isB && key === 'name' ? 'brandName' : key);
           e[fk] = m; const i = steps.indexOf(s); if (i >= 0 && (first < 0 || i < first)) first = i;
         }
         if (first >= 0 && first !== step) goTo(first);
@@ -222,7 +233,7 @@ function AddUser({ type, close, after }) {
     if (name === 'Profile') return <>
       <div className="au-2">{T('displayName', 'Display name', { maxLength: 80, placeholder: f.fullName || 'Shown on their profile' }, { opt: true, hint: 'Leave empty to use their full name.' })}
         {T('city', 'City', { maxLength: 80, placeholder: 'Hyderabad' })}</div>
-      {A('bio', 'Bio', 300, { opt: true })}
+      {A('bio', 'Bio', BIO_MAX, { opt: true })}
       {Chips('languages', 'Languages they create in', LANGS)}
       {Chips('categories', 'Categories', (cats.data || []).map(c => c.name), { opt: true, hint: cats.loading ? 'Loading categories…' : !(cats.data || []).length ? 'No categories to pick from yet.' : 'Brands find creators by these.' })}
       <div className="au-2">{T('dob', 'Date of birth', { type: 'date', max: new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10) }, { opt: true, hint: 'Creators must be 18 or older.' })}
@@ -240,17 +251,17 @@ function AddUser({ type, close, after }) {
     </>;
     if (name === 'Packages and payout') return <>
       {T('upi', 'UPI ID for payouts', { placeholder: 'name@okbank', autoComplete: 'off', spellCheck: false, maxLength: 80 }, { opt: true, hint: 'Payouts go here once their KYC is verified.' })}
-      <div className="au-list-h"><h3 className="t-h3">Packages</h3><button className="btn-q" type="button" onClick={() => set('packages', xs => [...xs, { title: '', platform: f.primary, deliverables: '', price: '', days: '' }])}><Icon n="plus" />Add a package</button></div>
+      <div className="au-list-h"><h3 className="t-h3">Packages</h3>{f.packages.length < PACKAGES_MAX ? <button className="btn-q" type="button" onClick={() => set('packages', xs => [...xs, { title: '', platform: f.primary, deliverables: '', price: '', days: '' }])}><Icon n="plus" />Add a package</button> : <span className="au-hint">{`Up to ${PACKAGES_MAX} packages`}</span>}</div>
       {f.packages.length ? f.packages.map((p, i) => (
         <section className="au-card" key={i}><div className="au-card-x"><b>{`Package ${i + 1}`}</b><button className="btn-q" type="button" onClick={() => set('packages', xs => xs.filter((_, j) => j !== i))}><Icon n="trash" />Remove</button></div>
           <div className="au-2">
             {F('pk' + i + 'title', 'Name', <input className="input" id={'au-pk' + i + 'title'} value={p.title} placeholder="1 Reel + 2 Stories" maxLength={80} onChange={e => listSet('packages', i, 'title', e.target.value)} />)}
             {F('pk' + i + 'platform', 'Platform', <select className="select" id={'au-pk' + i + 'platform'} value={p.platform} onChange={e => listSet('packages', i, 'platform', e.target.value)}><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select>)}
           </div>
-          {F('pk' + i + 'deliverables', 'What they deliver', <input className="input" id={'au-pk' + i + 'deliverables'} value={p.deliverables} placeholder="A 30-second reel and two stories with a link" maxLength={200} onChange={e => listSet('packages', i, 'deliverables', e.target.value)} />, { opt: true })}
+          {F('pk' + i + 'deliverables', 'What they deliver', <input className="input" id={'au-pk' + i + 'deliverables'} value={p.deliverables} placeholder="A 30-second reel and two stories with a link" maxLength={200} onChange={e => listSet('packages', i, 'deliverables', e.target.value)} />, { opt: true, hint: 'Leave empty to use the package name.' })}
           <div className="au-2">
-            {F('pk' + i + 'price', 'Price (₹)', <input className="input num" id={'au-pk' + i + 'price'} value={p.price} inputMode="decimal" placeholder="5000" onChange={e => listSet('packages', i, 'price', e.target.value)} />)}
-            {F('pk' + i + 'days', 'Delivery days', <input className="input num" id={'au-pk' + i + 'days'} value={p.days} inputMode="numeric" placeholder="7" onChange={e => listSet('packages', i, 'days', e.target.value)} />, { opt: true })}
+            {F('pk' + i + 'price', 'Price (₹)', <input className="input num" id={'au-pk' + i + 'price'} value={p.price} inputMode="decimal" placeholder="5000" onChange={e => listSet('packages', i, 'price', e.target.value)} />, { hint: '₹1,000 to ₹1,00,000' })}
+            {F('pk' + i + 'days', 'Delivery days', <input className="input num" id={'au-pk' + i + 'days'} value={p.days} inputMode="numeric" placeholder="7" onChange={e => listSet('packages', i, 'days', e.target.value)} />, { opt: true, hint: `1 to ${DAYS_MAX}` })}
           </div></section>))
         : <p className="muted au-empty">No packages yet. Brands see these as the creator's starting prices; they can add them later in the app.</p>}
       <div className="au-list-h"><h3 className="t-h3">Portfolio links</h3><button className="btn-q" type="button" onClick={() => set('portfolio', xs => [...xs, { url: '', title: '' }])}><Icon n="plus" />Add a link</button></div>
