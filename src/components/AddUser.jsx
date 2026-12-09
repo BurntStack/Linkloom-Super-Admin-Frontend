@@ -151,7 +151,7 @@ function AddUser({ type, close, after }) {
   const [busy, setBusy] = useState(false);
   const [noProfile, setNoProfile] = useState(false);       // the backend refused the profile block
   const body = useRef(null);
-  const cats = useLoad(() => api.categories({}).then(p => p.rows.map(toCategory).filter(c => c.name)).catch(() => []), []);
+  const cats = useLoad(() => api.allCategories().then(p => p.rows.map(toCategory).filter(c => c.name)).catch(() => []), []);
   const steps = STEPS[f.type], name = steps[step], last = step === steps.length - 1, isB = f.type === 'brand';
   useEffect(() => { draft = { ...f, step, touched: true }; }, [f, step]);
 

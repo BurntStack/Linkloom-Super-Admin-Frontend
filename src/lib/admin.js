@@ -7,6 +7,14 @@ import { request, get, post, put, patch, page, download } from './api.js';
 
 const A = '/v1/admin';
 const e = encodeURIComponent;
+/* The API refuses more than 50 per page (400 "less than or equal to 50"). Lists that should hold everything read every
+   page, 50 at a time, and come back in the shape of one page: { rows, meta, next: null }. */
+const PAGE_MAX = 50;
+const everything = async (path, query, max = 2000) => {
+  const rows = []; let cursor = null, meta = {};
+  do { const r = await page(path, { query, cursor, limit: PAGE_MAX }); rows.push(...r.rows); cursor = r.next; meta = r.meta; } while (cursor && rows.length < max);
+  return { rows, meta, next: null };
+};
 
 export const api = {
   /* B. users and accounts */
@@ -24,12 +32,13 @@ export const api = {
   passwordReset: (userId, body = {}) => post(`${A}/users/${e(userId)}/password-reset/`, body),
   sessions: userId => page(`${A}/users/${e(userId)}/sessions/`, { limit: 50 }),
   revokeSessions: (userId, body = {}) => post(`${A}/users/${e(userId)}/sessions/revoke/`, body),
-  categories: (q, cursor) => page(`${A}/users/categories/`, { query: q, cursor, limit: 100 }),
+  categories: (q, cursor) => page(`${A}/users/categories/`, { query: q, cursor, limit: PAGE_MAX }),
+  allCategories: () => everything(`${A}/users/categories/`),
   addCategory: body => post(`${A}/users/categories/`, body),
   updateCategory: (id, body) => patch(`${A}/users/categories/${e(id)}/`, body),
   /* the merge target's field name is not in the guide: try the likely names, unknown ones are dropped (see api.js) */
   mergeCategory: (id, targetId) => post(`${A}/users/categories/${e(id)}/merge/`, { targetId, intoId: targetId, targetCategoryId: targetId, into: targetId }),
-  featured: () => page(`${A}/users/featured-creators/`, { limit: 100 }),
+  featured: () => everything(`${A}/users/featured-creators/`),
   orderFeatured: creatorIds => put(`${A}/users/featured-creators/order/`, { creatorIds }),
 
   /* C. verification desk */
@@ -44,7 +53,7 @@ export const api = {
   /* the public profiles brands and creators see (followers, platforms, packages, about): the admin records leave much
      of this out, so the account pages fill gaps from here */
   publicCreator: id => get(`/v1/creators/${e(id)}/`),
-  publicCreators: () => page('/v1/creators/', { limit: 100 }),
+  publicCreators: () => everything('/v1/creators/'),
   publicBrand: id => get(`/v1/brands/${e(id)}/`),
 
   /* D. campaign moderation */
@@ -85,7 +94,7 @@ export const api = {
   fileUrl: uploadId => get(`/v1/uploads/${e(uploadId)}/download-url/`),
 
   /* I. admin team and authenticators */
-  team: () => page(`${A}/team/`, { limit: 100 }),
+  team: () => everything(`${A}/team/`),
   resetTeamMfa: (adminId, body) => post(`${A}/team/${e(adminId)}/mfa/reset/`, body),     // super admin: clears it; set up again at next sign-in
   mfaReset: body => post(`${A}/auth/mfa/reset/`, body),                                   // your own: { password, code } -> { secret, otpauthUrl }
   mfaResetConfirm: body => post(`${A}/auth/mfa/reset/confirm/`, body),                    // { code } from the new app

@@ -55,7 +55,7 @@ function isDeletedAccount(a) {
 /* what this tab just did wins over a record that does not say (user id -> true / false) */
 const justSet = {};
 const susp = a => (a.userId && a.userId in justSet ? justSet[a.userId] : a.status === 'suspended' || isSuspended(a.raw));
-const StPill = ({ a }) => (susp(a) ? <span className="pill pill-err"><Icon n="alert" />Suspended</span> : <span className="pill pill-ok"><Icon n="check" />Active</span>);
+const StPill = ({ a }) => (a.deleted ? <span className="pill pill-paper"><Icon n="trash" />Deleted</span> : susp(a) ? <span className="pill pill-err"><Icon n="alert" />Suspended</span> : <span className="pill pill-ok"><Icon n="check" />Active</span>);
 /* a 404 on an account action means the backend has no user with that id: say which id */
 const onUser = (a, p) => p.catch(e => { if (e && e.status === 404) { e.status = 0; e.code = 'USER_NOT_FOUND'; e.message = `The backend has no user account with id ${a.userId}.`; } throw e; });
 
@@ -88,20 +88,24 @@ function List() {
   const [q, setQ] = useState(u.q);
   useEffect(() => { const t = setTimeout(() => { if (u.q !== q) { u.q = q; rerender(); } }, 300); return () => clearTimeout(t); }, [q]);
   const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
-  const query = Object.assign({ q: u.q, status: u.status === 'all' ? '' : u.status }, ...fs.map(f => f[3]));
+  const query = Object.assign({ limit: 50, q: u.q, status: u.status === 'all' || u.status === 'deleted' ? '' : u.status }, ...fs.map(f => f[3]));
   const fetcher = isC ? api.creators : api.brands;
-  const p = usePaged(u.status === 'all' ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query });
+  const p = usePaged(u.status === 'all' || u.status === 'deleted' ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query, view: u.status });
+  /* load every page at once, so the list and its count show everyone (up to 2,000 accounts) */
+  useEffect(() => { if (p.next && !p.more && !p.loading && !p.err && p.rows.length < 2000) p.loadMore(); }, [p.next, p.more, p.loading, p.err, p.rows.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
   const pubBy = Object.fromEntries(arr(pub.data).map(x => [str(x.id), x]));
   /* the public list knows followers, handles and city for creators brands can see: fill the gaps from it */
   const ids = new Set();
   const loaded = p.rows.filter(x => { const id = str(x && x.id); if (!id) return true; if (ids.has(id)) return false; ids.add(id); return true; })
     .map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
-  const all = loaded.filter(a => a && !isDeletedAccount(a));
+  /* every account, deleted ones marked: Any status shows them all, Deleted only those, Active and Suspended leave them out */
+  const all = loaded.filter(Boolean).map(a => { a.deleted = isDeletedAccount(a); return a; });
+  const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted : !a.deleted && (u.status === 'suspended') === susp(a));
   /* the same filters again here, in case the backend ignores one */
-  const rows = all.filter(a => (u.status === 'all' || (u.status === 'suspended') === susp(a)) && fs.every(f => f[2](a)));
-  const total = loaded.length === all.length && !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
-  const nSusp = all.filter(susp).length;
+  const rows = all.filter(a => byStatus(a) && fs.every(f => f[2](a)));
+  const total = !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
+  const nSusp = all.filter(a => !a.deleted && susp(a)).length, nDel = all.filter(a => a.deleted).length;
   useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };
   const dirty = u.q || u.status !== 'all' || u.f.length;
@@ -109,7 +113,7 @@ function List() {
     <div className="view-in acc" ref={root}>
       <header className="page-h acc-head">
         <div className="t"><p className="t-eyebrow">Accounts</p><h1 className="t-h1">People and brands on Linkloom</h1>
-          <p className="muted">{total != null ? `${total} ${isC ? 'creators' : 'brands'}` : `${all.length}${p.next ? '+' : ''} ${isC ? 'creators' : 'brands'}`}{nSusp ? `, ${nSusp} suspended` : ''}. Changes here are logged.</p></div>
+          <p className="muted">{total != null ? `${total} ${isC ? 'creators' : 'brands'}` : `${all.length}${p.next ? '+' : ''} ${isC ? 'creators' : 'brands'}`}{nSusp ? `, ${nSusp} suspended` : ''}{nDel ? `, ${nDel} deleted` : ''}. Changes here are logged.</p></div>
         <div className="acc-head-a"><div className="acc-search"><Icon n="search" /><label className="sr-only" htmlFor="accQ">Search accounts</label>
           <input className="input" id="accQ" type="search" autoComplete="off" spellCheck="false" placeholder="Name, @handle, city or GSTIN" value={q} onChange={e => setQ(e.target.value)} /></div>
         {can('addUser') ? <Lq className="lq-p acc-add" onClick={() => addUser(u.tab, t => { if (u.tab !== t) set(() => { u.tab = t; u.f = []; }); else p.reload(); })}><Icon n="plus" className="ic" />Add user</Lq> : null}</div>
@@ -119,7 +123,7 @@ function List() {
           <button type="button" aria-pressed={isC} onClick={() => set(() => { u.tab = 'creator'; u.f = []; })}><i className="dot acc-dot-c"></i>Creators</button>
           <button type="button" aria-pressed={!isC} onClick={() => set(() => { u.tab = 'brand'; u.f = []; })}><i className="dot acc-dot-b"></i>Brands</button>
         </div>
-        <div className="chips acc-st" role="group" aria-label="Status">{[['all', 'Any status'], ['active', 'Active'], ['suspended', 'Suspended']].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>)}</div>
+        <div className="chips acc-st" role="group" aria-label="Status">{[['all', 'Any status'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>)}</div>
         <div className="chips acc-qf" role="group" aria-label="Filters">{QF[u.tab].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.f.includes(k)} onClick={() => set(() => { u.f = u.f.includes(k) ? u.f.filter(x => x !== k) : [...u.f, k]; })}>{t}</button>)}</div>
       </div>
       <div className="acc-count"><p aria-live="polite"><b>{rows.length}</b>{` of ${total != null ? total : all.length} ${isC ? 'creators' : 'brands'}`}</p>
@@ -573,7 +577,7 @@ function editTags(c, after) {
     const [pick_, setPick] = useState(c.tags);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
-    const cats = useLoad(() => api.categories({}).then(p => p.rows.map(toCategory).map(x => x.name)), []);
+    const cats = useLoad(() => api.allCategories().then(p => p.rows.map(toCategory).map(x => x.name)), []);
     const list = [...new Set([...(cats.data || []), ...c.tags])];
     const save = async () => {
       setBusy(true); setErr('');
