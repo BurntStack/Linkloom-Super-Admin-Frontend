@@ -78,9 +78,12 @@ const anyStatus = fetch => async (q, cursor) => {
   return add.length ? { ...r, rows: [...r.rows, ...add], meta: { ...r.meta, extraSuspended: add.length } } : r;
 };
 const QF = {
-  creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro'), { badge: 'Verified Pro' }], ['feat', 'Featured', c => c.featured, { featured: 'true' }], ['kyc', 'KYC not done', c => c.kyc !== 'verified', { kyc: 'not_verified' }], ['rep', 'Has reports', c => c.reports > 0, { hasReports: 'true' }]],
-  brand: [['ver', 'Verified', b => b.verify === 'verified', { verified: 'true' }], ['unv', 'Not verified', b => b.verify !== 'verified', { verified: 'false' }], ['spike', 'Posting spike', spike, { postingSpike: 'true' }], ['rep', 'Has reports', b => b.reports > 0, { hasReports: 'true' }]]
+  creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro'), { badge: 'Verified Pro' }], ['feat', 'Featured', c => c.featured, { featured: 'true' }], ['rep', 'Has reports', c => c.reports > 0, { hasReports: 'true' }]],
+  brand: [['ver', 'Verified', b => b.verify === 'verified', { verified: 'true' }], ['spike', 'Posting spike', spike, { postingSpike: 'true' }], ['rep', 'Has reports', b => b.reports > 0, { hasReports: 'true' }]]
 };
+/* status chips. "Not verified": any account (active or suspended, not deleted) whose ID / business check is not approved */
+const STATUS = [['all', 'Any status'], ['unverified', 'Not verified'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']];
+const UNV_Q = { creator: { kyc: 'not_verified' }, brand: { verified: 'false' } };
 function List() {
   const root = useRef(null);
   const rerender = useRerender();
@@ -88,9 +91,11 @@ function List() {
   const [q, setQ] = useState(u.q);
   useEffect(() => { const t = setTimeout(() => { if (u.q !== q) { u.q = q; rerender(); } }, 300); return () => clearTimeout(t); }, [q]);
   const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
-  const query = Object.assign({ limit: 50, q: u.q, status: u.status === 'all' || u.status === 'deleted' ? '' : u.status }, ...fs.map(f => f[3]));
+  /* Any status, Not verified and Deleted ask the backend for every status (Not verified adds the verification filter) */
+  const wide = u.status === 'all' || u.status === 'deleted' || u.status === 'unverified';
+  const query = Object.assign({ limit: 50, q: u.q, status: wide ? '' : u.status }, u.status === 'unverified' ? UNV_Q[u.tab] : null, ...fs.map(f => f[3]));
   const fetcher = isC ? api.creators : api.brands;
-  const p = usePaged(u.status === 'all' || u.status === 'deleted' ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query, view: u.status });
+  const p = usePaged(wide ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query, view: u.status });
   /* load every page at once, so the list and its count show everyone (up to 2,000 accounts) */
   useEffect(() => { if (p.next && !p.more && !p.loading && !p.err && p.rows.length < 2000) p.loadMore(); }, [p.next, p.more, p.loading, p.err, p.rows.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
@@ -101,7 +106,7 @@ function List() {
     .map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
   /* every account, deleted ones marked: Any status shows them all, Deleted only those, Active and Suspended leave them out */
   const all = loaded.filter(Boolean).map(a => { a.deleted = isDeletedAccount(a); return a; });
-  const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted : !a.deleted && (u.status === 'suspended') === susp(a));
+  const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted : u.status === 'unverified' ? !a.deleted && (isC ? a.kyc : a.verify) !== 'verified' : !a.deleted && (u.status === 'suspended') === susp(a));
   /* the same filters again here, in case the backend ignores one */
   const rows = all.filter(a => byStatus(a) && fs.every(f => f[2](a)));
   const total = !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
@@ -123,7 +128,7 @@ function List() {
           <button type="button" aria-pressed={isC} onClick={() => set(() => { u.tab = 'creator'; u.f = []; })}><i className="dot acc-dot-c"></i>Creators</button>
           <button type="button" aria-pressed={!isC} onClick={() => set(() => { u.tab = 'brand'; u.f = []; })}><i className="dot acc-dot-b"></i>Brands</button>
         </div>
-        <div className="chips acc-st" role="group" aria-label="Status">{[['all', 'Any status'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>)}</div>
+        <div className="chips acc-st" role="group" aria-label="Status">{STATUS.map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.status === k} onClick={() => set(() => { u.status = k; })}>{t}</button>)}</div>
         <div className="chips acc-qf" role="group" aria-label="Filters">{QF[u.tab].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.f.includes(k)} onClick={() => set(() => { u.f = u.f.includes(k) ? u.f.filter(x => x !== k) : [...u.f, k]; })}>{t}</button>)}</div>
       </div>
       <div className="acc-count"><p aria-live="polite"><b>{rows.length}</b>{` of ${total != null ? total : all.length} ${isC ? 'creators' : 'brands'}`}</p>
