@@ -173,7 +173,7 @@ function AddUser({ type, close, after }) {
       L.toast(f.access === 'invite' ? `Account added · Invite sent to ${f.email.trim().toLowerCase()}` : 'Account added · Logged to audit', 'check');
       const id = str(res && (res.profileId || res.creatorId || res.brandId || (res.profile && res.profile.id)));
       after(f.type);
-      if (id) window.location.hash = `${f.type}-${id}`;
+      if (id) L.go(`/${f.type}/${encodeURIComponent(id)}`);
     } catch (er) {
       flushSync(() => setBusy(false));
       if (er && (er.status === 404 || er.status === 405)) { setTop('The backend cannot add accounts yet. Ask the backend team to add POST /v1/admin/users/ (see docs/BACKEND-REQUIREMENTS.md).'); return; }

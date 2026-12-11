@@ -199,14 +199,14 @@ function List() {
       {noGender ? <p className="muted">No creator record has a gender yet. The backend does not store it, so this filter matches no one until it does.</p> : null}
       {r.err && !d ? <Failed err={r.err} retry={r.reload} what={isC ? 'Creators' : 'Brands'} /> : !d ? <Loading what={noun} /> : <>
         <ul className="acc-list no-anchor">{shown.length ? shown.map(a => isC ? <CRow c={a} key={a.id} /> : <BRow b={a} key={a.id} />)
-          : <li className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${noun} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>
+          : <li className="empty"><img src="/assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${noun} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>
         <Pager page={page} pages={pages} go={go} />
       </>}
     </div>
   );
 }
 const CRow = ({ c }) => (
-  <li className="acc-li-ig"><a className="acc-row" href={`#creator-${c.id}`}>
+  <li className="acc-li-ig"><a className="acc-row" href={`/creator/${c.id}`}>
     <Av kind="creator" name={c.name} src={photoOf(c.raw)} />
     <span className="acc-id"><b>{c.name}</b><span>{[c.handle, c.city || c.email].filter(Boolean).join(' · ')}</span></span>
     <span className="acc-tags">{c.badges.map(b => <span className="acc-badge" key={b}><Icon n="verified" />{b}</span>)}{c.tags.slice(0, 2).map(t => <span className="pill pill-line" key={t}>{t}</span>)}{c.featured ? <span className="acc-feat"><Icon n="star" />Featured</span> : null}</span>
@@ -221,7 +221,7 @@ const CRow = ({ c }) => (
 const BRow = ({ b }) => {
   const mailOk = b.mailVerified !== false && !freeMail(b.email);
   return (
-    <li><a className="acc-row" href={`#brand-${b.id}`}>
+    <li><a className="acc-row" href={`/brand/${b.id}`}>
       <Av kind="brand" name={b.name} src={photoOf(b.raw)} />
       <span className="acc-id"><b>{b.name}</b><span>{[b.contact, b.city].filter(Boolean).join(' · ')}</span></span>
       <span className="acc-tags">{b.email ? <span className={'acc-mail' + (mailOk ? '' : ' is-bad')}><Icon n={mailOk ? 'check' : 'alert'} />{b.email}</span> : null}</span>
@@ -242,7 +242,7 @@ function History({ a, bump }) {
       {!r ? <p className="muted">{`Reading the audit log needs the ${whoCan('audit')} role.`}</p> : r.err ? <p className="muted">{errText(r.err)}</p> : !r.data ? <p className="muted">Loading.</p>
         : rows.length ? <div className="acc-hist-box no-anchor" tabIndex={0} role="region" aria-labelledby="accHist"><ol className="acc-hist">{rows.map((e, i) => <li key={e.id || i}><span className="acc-hist-a">{auditLabel(e.action)}</span>{e.detail ? <span className="acc-hist-d">{e.detail}</span> : null}<span className="acc-hist-w num">{e.who} · {e.at ? L.fmtDate(e.at) : ''}{e.hash ? <> · <code>{e.hash.slice(0, 8)}</code></> : null}</span></li>)}</ol></div>
         : <p className="muted">No admin actions on this account yet.</p>}
-      {can('audit') ? <a className="btn-q" href="#audit"><Icon n="shield" />Full audit log</a> : null}</section>
+      {can('audit') ? <a className="btn-q" href="/audit"><Icon n="shield" />Full audit log</a> : null}</section>
   );
 }
 
@@ -281,7 +281,7 @@ function Verification({ kind, a, v, after }) {
     <section className="acc-sec acc-card" aria-labelledby="accVer">
       <h2 className="t-h3" id="accVer">Verification</h2>
       <div className="acc-status"><KycPill k={k} /><p>{ok ? (brandOff ? 'Marked verified.' : `Approved. ${first} can ${what}.`) : v ? 'A request is waiting on the verification desk.' : k === 'under_review' ? 'Sent for review.' : brandOff ? 'The business check is off in the brand app for now, so brands work without it. You can still mark this brand verified.' : `Can browse, but cannot ${what} until approved.`}</p></div>
-      {ok ? null : v ? <Lq as="a" className="lq-p lq-sm" href={`#verify-${v.id}`}><Icon n="shield" className="ic" />Open the request</Lq> : <>
+      {ok ? null : v ? <Lq as="a" className="lq-p lq-sm" href={`/verify/${v.id}`}><Icon n="shield" className="ic" />Open the request</Lq> : <>
         {noUid ? <p className="err">The API did not send this account's user id, so these actions are off.</p> : null}
         {brandOff ? null : <Lq className="lq-s lq-sm" onClick={remind} disabled={noUid || !can('verify')}><Icon n="send" className="ic" />Ask to verify</Lq>}
         <Lq className="lq-s lq-sm" onClick={approve} disabled={noUid || !can('verifyOverride')}><Icon n="check" className="ic" />Approve without documents</Lq>
@@ -304,7 +304,7 @@ function Security({ kind, a, after }) {
     lead: <p>This permanently deletes the {kind} account for {a.name} (user ID {a.userId}).</p>,
     reasons: ['User requested deletion', 'Duplicate account'],
     run: o => api.deleteUser(a.userId, { reason: why(o) }),
-    toast: 'User deleted', done: () => { deletedUsers.add(a.userId); window.location.hash = 'accounts'; }
+    toast: 'User deleted', done: () => { deletedUsers.add(a.userId); L.go('/accounts'); }
   });
   const suspend = () => confirm({
     title: `Suspend ${a.name}`, cta: 'Suspend account', danger: true,
@@ -353,8 +353,8 @@ function Security({ kind, a, after }) {
     </section>
   );
 }
-const Missing = ({ kind }) => <div className="view-in"><div className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h2">{`No ${kind} with that link.`}</p><p className="muted">Search the accounts list instead.</p><Lq as="a" className="lq-p" href="#accounts">Accounts</Lq></div></div>;
-const back = <a className="btn-q acc-back" href="#accounts"><Icon n="back" />Accounts</a>;
+const Missing = ({ kind }) => <div className="view-in"><div className="empty"><img src="/assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h2">{`No ${kind} with that link.`}</p><p className="muted">Search the accounts list instead.</p><Lq as="a" className="lq-p" href="/accounts">Accounts</Lq></div></div>;
+const back = <a className="btn-q acc-back" href="/accounts"><Icon n="back" />Accounts</a>;
 const RepStatus = ({ r }) => <span className={`pill ${r.status === 'open' ? 'pill-warn' : 'pill-paper'}`}>{r.status === 'open' ? <><Icon n="flag" />Open</> : r.status === 'actioned' ? <><Icon n="check" />{r.action || 'Actioned'}</> : 'Dismissed'}</span>;
 /* the record, with the profile merged in when the API nests it */
 const flatOf = d => (d && d.profile && typeof d.profile === 'object' ? { ...d, ...d.profile, user: d.user || d.profile.user } : d);
@@ -593,7 +593,7 @@ function CreatorView({ id }) {
         <Av kind="creator" name={c.name} cls="acc-av" src={photoOf(c.raw)} />
         <div className="acc-mast-t"><p className="acc-kind acc-kind--c"><i className="dot"></i>{['Creator', c.city, c.joined && 'joined ' + L.fmtDate(c.joined, { year: true })].filter(Boolean).join(' · ')}</p>
           <h1 className="t-h1">{c.name}</h1>
-          <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open KYC request</a> : null}</p>
+          <p className="acc-mast-m">{c.handle ? <span className="acc-handle">{c.handle}</span> : <span className="muted">No handle yet</span>}<KycPill k={c.kyc} />{v ? <a className="btn-q" href={`/verify/${v.id}`}>Open KYC request</a> : null}</p>
           <SocialLogos c={c} /></div>
         <div className="acc-mast-s"><StPill a={c} /></div>
       </header>
@@ -622,10 +622,10 @@ function CreatorView({ id }) {
             <button className="acc-bd acc-bd--wide" type="button" aria-pressed={c.featured} disabled={off} onClick={toggleFeat}>
               <span className="acc-bd-i acc-bd-i--star"><Icon n="star" /></span><span className="acc-bd-t"><b>{c.featured ? 'Featured on Discover' : 'Not featured'}</b><span>{s ? 'Suspended accounts cannot be featured' : 'Shown in the top row of brand search. Order is set in Marketplace.'}</span></span>
               <span className="acc-sw" aria-hidden="true"><i></i></span></button>
-            <a className="btn-q" href="#marketplace-featured">Featured order<Icon n="arrow" /></a>
+            <a className="btn-q" href="/marketplace/featured">Featured order<Icon n="arrow" /></a>
           </section>
           <section className="acc-sec" aria-labelledby="accRep"><h2 className="t-h2" id="accRep">Reports</h2>
-            {reps.length ? <ul className="acc-reps">{reps.map(x => <li key={x.id}><a href={`#report-${x.id}`}><span className="acc-reps-t"><b>{x.reason}</b><span>{[x.target, `by ${x.by}`, L.ago(x.at)].filter(Boolean).join(' · ')}</span></span><RepStatus r={x} /></a></li>)}</ul>
+            {reps.length ? <ul className="acc-reps">{reps.map(x => <li key={x.id}><a href={`/report/${x.id}`}><span className="acc-reps-t"><b>{x.reason}</b><span>{[x.target, `by ${x.by}`, L.ago(x.at)].filter(Boolean).join(' · ')}</span></span><RepStatus r={x} /></a></li>)}</ul>
               : <p className="muted">{c.reports ? `${c.reports} report${c.reports > 1 ? 's' : ''} on record; the API did not send the list.` : `No reports against ${c.name.split(' ')[0]}.`}</p>}
           </section>
         </div>
@@ -633,7 +633,7 @@ function CreatorView({ id }) {
           <Verification kind="creator" a={c} v={v} after={() => { after(); vr.reload(); }} />
           <Security kind="creator" a={c} after={after} />
           <section className="acc-sec acc-card" aria-labelledby="accOrd"><h2 className="t-h3" id="accOrd">Orders</h2>
-            {orders.length ? <ul className="acc-ord">{orders.slice(0, 5).map(o => <li key={o.id}><a href={`#order-${o.id}`}><span><b>{o.title}</b><span>{o.brandName}</span></span><span className="num">{L.inr(o.amount)}</span></a></li>)}</ul> : <p className="muted">No orders yet.</p>}
+            {orders.length ? <ul className="acc-ord">{orders.slice(0, 5).map(o => <li key={o.id}><a href={`/order/${o.id}`}><span><b>{o.title}</b><span>{o.brandName}</span></span><span className="num">{L.inr(o.amount)}</span></a></li>)}</ul> : <p className="muted">No orders yet.</p>}
           </section>
           <History a={c} bump={bump} />
         </div>
@@ -731,7 +731,7 @@ function BrandView({ id }) {
         <Av kind="brand" name={b.name} cls="acc-av" src={photoOf(b.raw)} />
         <div className="acc-mast-t"><p className="acc-kind acc-kind--b"><i className="dot"></i>{['Brand', b.city, b.joined && 'joined ' + L.fmtDate(b.joined, { year: true })].filter(Boolean).join(' · ')}</p>
           <h1 className="t-h1">{b.name}</h1>
-          <p className="acc-mast-m"><span>{b.contact}</span><KycPill k={b.verify} />{v ? <a className="btn-q" href={`#verify-${v.id}`}>Open verification request</a> : null}</p></div>
+          <p className="acc-mast-m"><span>{b.contact}</span><KycPill k={b.verify} />{v ? <a className="btn-q" href={`/verify/${v.id}`}>Open verification request</a> : null}</p></div>
         <div className="acc-mast-s"><StPill a={b} /></div>
       </header>
       <dl className="acc-band">
@@ -754,12 +754,12 @@ function BrandView({ id }) {
             </dl>
           </section>
           <section className="acc-sec" aria-labelledby="accCamp"><h2 className="t-h2" id="accCamp">Campaigns</h2>
-            {camps.length ? <ul className="acc-reps">{camps.map(k => <li key={k.id}><a href={`#campaign-${k.id}`}><span className="acc-reps-t"><b>{k.title}</b><span>{[k.platform === 'youtube' ? 'YouTube' : k.platform ? 'Instagram' : '', k.budget != null ? L.inr(k.budget) : '', `${k.bids} bids`, k.posted && L.ago(k.posted)].filter(Boolean).join(' · ')}</span></span>
+            {camps.length ? <ul className="acc-reps">{camps.map(k => <li key={k.id}><a href={`/campaign/${k.id}`}><span className="acc-reps-t"><b>{k.title}</b><span>{[k.platform === 'youtube' ? 'YouTube' : k.platform ? 'Instagram' : '', k.budget != null ? L.inr(k.budget) : '', `${k.bids} bids`, k.posted && L.ago(k.posted)].filter(Boolean).join(' · ')}</span></span>
               {k.flags ? <span className="pill pill-err"><Icon n="alert" />{k.flags} flag{k.flags > 1 ? 's' : ''}</span> : <span className="pill pill-paper">{k.status === 'live' ? 'Live' : k.status ? k.status.replace(/_/g, ' ') : '—'}</span>}</a></li>)}</ul>
               : <p className="muted">{cr.loading ? 'Loading campaigns.' : 'No campaigns posted yet.'}</p>}
           </section>
           {reps.length ? <section className="acc-sec" aria-labelledby="accRepB"><h2 className="t-h2" id="accRepB">Reports</h2>
-            <ul className="acc-reps">{reps.map(x => <li key={x.id}><a href={`#report-${x.id}`}><span className="acc-reps-t"><b>{x.reason}</b><span>{[x.target, `by ${x.by}`, L.ago(x.at)].filter(Boolean).join(' · ')}</span></span><RepStatus r={x} /></a></li>)}</ul></section> : null}
+            <ul className="acc-reps">{reps.map(x => <li key={x.id}><a href={`/report/${x.id}`}><span className="acc-reps-t"><b>{x.reason}</b><span>{[x.target, `by ${x.by}`, L.ago(x.at)].filter(Boolean).join(' · ')}</span></span><RepStatus r={x} /></a></li>)}</ul></section> : null}
         </div>
         <div className="acc-col acc-col--side"><Verification kind="brand" a={b} v={v} after={() => { after(); vr.reload(); }} /><Security kind="brand" a={b} after={after} /><History a={b} bump={bump} /></div>
       </div>

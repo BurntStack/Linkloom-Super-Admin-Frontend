@@ -41,10 +41,10 @@ function Alerts({ close }) {
   const setFilter = v => { ui().f = v; setF(v); };
   const markLocal = id => setSt(s => ({ ...s, list: s.list.map(x => (id == null || x.id === id ? { ...x, read: true } : x)) }));
 
-  if (st.err) return <div className="empty home-nt-empty"><img src="assets/step-04-orbit.svg" width="140" height="103" alt="" /><p className="t-h2">Alerts did not load.</p><p className="muted">{st.err}</p></div>;
+  if (st.err) return <div className="empty home-nt-empty"><img src="/assets/step-04-orbit.svg" width="140" height="103" alt="" /><p className="t-h2">Alerts did not load.</p><p className="muted">{st.err}</p></div>;
   if (!st.list) return <div className="empty home-nt-empty"><p className="t-h2">Loading alerts</p></div>;
   const all = st.list, unread = all.filter(n => !n.read).length;
-  if (!all.length) return <div className="empty home-nt-empty"><img src="assets/step-01-envelope.svg" width="140" height="103" alt="" /><p className="t-h2">All quiet.</p><p className="muted">New verifications, reports, disputes and bid patterns land here.</p></div>;
+  if (!all.length) return <div className="empty home-nt-empty"><img src="/assets/step-01-envelope.svg" width="140" height="103" alt="" /><p className="t-h2">All quiet.</p><p className="muted">New verifications, reports, disputes and bid patterns land here.</p></div>;
   const list = f === 'unread' ? all.filter(n => !n.read) : all, groups = [];
   list.forEach(n => { const g = groupOf(n.at); let G = groups.find(x => x.g === g); if (!G) groups.push(G = { g, items: [] }); G.items.push(n); });
 

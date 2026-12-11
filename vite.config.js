@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
     '/api': { target, changeOrigin: true, secure: true, rewrite: p => p.replace(/^\/api/, '') }
   };
   return {
-    base: './',
+    base: '/',   // real paths (/creator/<id>): assets load from the root
     plugins: [react()],
     server: { port, proxy: api },
     preview: { port, proxy: api }

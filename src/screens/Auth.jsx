@@ -43,15 +43,15 @@ function endLive() {
   store.set(s => { s.session.signedIn = false; s.session.live = false; s.me = { id: '', name: '', email: '', role: '', adminRole: '' }; }, 'signed-out');
 }
 /* the API refused the admin's token and could not refresh it, or this account was suspended: back to sign-in */
-whenSessionEnds(why => { if (store.s.session.signedIn) { endLive(); L.closeSheet(true); L.go(why === 'suspended' ? '#login-suspended' : '#login-expired'); } });
+whenSessionEnds(why => { if (store.s.session.signedIn) { endLive(); L.closeSheet(true); L.go(why === 'suspended' ? '/login/suspended' : '/login/expired'); } });
 /* the account still has a temporary password (403 PASSWORD_CHANGE_REQUIRED): only changing it works, so go there */
-whenPasswordMustChange(() => { if (store.s.session.signedIn && location.hash !== '#security-password') L.go('#security-password'); });
+whenPasswordMustChange(() => { if (store.s.session.signedIn && location.pathname !== '/security/password') L.go('/security/password'); });
 
 export function signOut(opts = {}) {
   apiLogout();
   endLive();
   L.closeSheet(true);
-  L.go('#login-' + (opts.param || 'out'));
+  L.go('/login/' + (opts.param || 'out'));
 }
 
 /* ---------- pieces ---------- */
@@ -59,14 +59,14 @@ const Note = ({ kind, ic, children, ...attrs }) => <div className={`auth-note au
 const Offline = ({ online }) => <Note kind="err" ic="alert" data-offline="" role="status" hidden={online}><p>You're offline. Check your connection, then try again.</p></Note>;
 const Art = () => (
   <section className="focus-art dark auth-art" aria-label="Linkloom admin console">
-    <p className="auth-brand"><img src="assets/logo-mark.svg" width="28" height="28" alt="" /><span>linkloom</span><span className="auth-for">Admin</span></p>
+    <p className="auth-brand"><img src="/assets/logo-mark.svg" width="28" height="28" alt="" /><span>linkloom</span><span className="auth-for">Admin</span></p>
     <h2 className="t-display auth-line">Keep the marketplace honest.</h2>
     <ul className="auth-facts" aria-label="How this console works">
       <li><Icon n="shield" /><span>Two-step sign-in for every admin</span></li>
       <li><Icon n="verified" /><span>Creators and brands are verified here first</span></li>
       <li><Icon n="lock" /><span>Closing the tab signs you out</span></li>
     </ul>
-    <img className="auth-rings" src="assets/admin-rings.svg" width="420" height="310" alt="" />
+    <img className="auth-rings" src="/assets/admin-rings.svg" width="420" height="310" alt="" />
     <p className="auth-art-foot">Restricted to Linkloom staff.</p>
   </section>
 );
@@ -240,7 +240,7 @@ function CodeStep({ online, say, back, life, setup = false }) {
       say('Code accepted. Signing you in.');
       LS.step = 'pw'; LS.challenge = '';
       enterLive(user);
-      life.timer = setTimeout(() => L.go(user.mustChangePassword ? '#security-password' : '#home'), 520);
+      life.timer = setTimeout(() => L.go(user.mustChangePassword ? '/security/password' : L.afterLogin.take() || '/home'), 520);
     } catch (err) {
       if (!life.alive) return;
       otp.current.disable(false);
@@ -298,7 +298,7 @@ function Login({ param }) {
   const [online, setOnline] = useState(() => navigator.onLine);
   const host = useRef(null), live = useRef(null);
   const life = useRef({ alive: true, timer: 0, totp: 0 }).current;
-  useLayoutEffect(() => { if (signedIn) location.replace('#home'); }, []);
+  useLayoutEffect(() => { if (signedIn) L.replace('/home'); }, []);
   useEffect(() => {
     life.alive = true;
     const onNet = () => setOnline(navigator.onLine);

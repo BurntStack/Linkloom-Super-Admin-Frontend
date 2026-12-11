@@ -59,7 +59,7 @@ The verification records' shape is not documented, so `src/lib/live.js` reads th
 
 ### The API proxy
 
-The API sends no CORS headers, so the browser calls it through a same-origin `/api` proxy. `vite.config.js` sets that up for `npm run dev` and `npm run preview`, and `vercel.json` does it on Vercel. Any other host needs the same rule: `/api/*` forwarded to the backend. Settings are in `.env.example`.
+The API sends no CORS headers, so the browser calls it through a same-origin `/api` proxy. `vite.config.js` sets that up for `npm run dev` and `npm run preview`, and `vercel.json` does it on Vercel. Any other host needs the same rule: `/api/*` forwarded to the backend. Screens have real paths (`/accounts`, `/creator/<id>`), so the host must also answer every other path with `index.html` (`vercel.json` does; the Vite servers already do). Settings are in `.env.example`.
 
 ## Layout
 
@@ -70,7 +70,7 @@ The API sends no CORS headers, so the browser calls it through a same-origin `/a
 | `src/App.jsx` | App shell and the route outlet |
 | `src/components/` | Shared components: `Shell` (sidebar, top bar, tab bar), `Icon`, `Lq` (liquid button), `Av` (avatar), `Count`, `SheetHost`, `AlertsSheet`, `NotConnected` |
 | `src/screens/` | One file per screen; each registers its route(s) |
-| `src/lib/core.js` | Runtime: hash router (`#name` or `#name-param`), store, sheets, toasts, formatting helpers |
+| `src/lib/core.js` | Runtime: path router (`/name` or `/name/param`; old `#name-param` links redirect), store, sheets, toasts, formatting helpers |
 | `src/lib/api.js`, `src/lib/live.js` | Client for the Linkloom API (sign-in, tokens, requests), and everything the console loads from it |
 | `src/lib/hooks.js` | React bindings: `useStore`, `useRoute`, `useSheets`, `useRerender` |
 | `src/lib/motion.js` | The animation layer (respects `prefers-reduced-motion`) |
@@ -84,16 +84,16 @@ The API sends no CORS headers, so the browser calls it through a same-origin `/a
 
 | Route | Screen | File |
 |---|---|---|
-| `#login` | Sign-in | `Auth.jsx` |
-| `#home` | Command | `Home.jsx` |
-| `#verify`, `#verify-<id>` | Verification desk | `Verify.jsx` |
-| `#accounts`, `#creator-<id>`, `#brand-<id>` | Accounts | `Accounts.jsx` |
-| `#marketplace`, `#marketplace-<tab>` | Marketplace | `Marketplace.jsx` |
-| `#moderation` | Moderation | `Moderation.jsx` |
-| `#orders` | Orders and escrow | `Orders.jsx` |
-| `#finance` | Financials | `Finance.jsx` |
-| `#audit` | Audit log | `Audit.jsx` |
-| `#security` | Security | `Security.jsx` |
+| `/login` | Sign-in | `Auth.jsx` |
+| `/home` | Command | `Home.jsx` |
+| `/verify`, `/verify/<id>` | Verification desk | `Verify.jsx` |
+| `/accounts`, `/creator/<id>`, `/brand/<id>` | Accounts | `Accounts.jsx` |
+| `/marketplace`, `/marketplace/<tab>` | Marketplace | `Marketplace.jsx` |
+| `/moderation` | Moderation | `Moderation.jsx` |
+| `/orders` | Orders and escrow | `Orders.jsx` |
+| `/finance` | Financials | `Finance.jsx` |
+| `/audit` | Audit log | `Audit.jsx` |
+| `/security` | Security | `Security.jsx` |
 
 ## How the animations work with React
 

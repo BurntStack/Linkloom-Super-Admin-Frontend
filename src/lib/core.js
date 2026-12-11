@@ -34,25 +34,65 @@ const store = {
   get version() { return version; }
 };
 
-/* ---------- router: #name or #name-param. route() decides which screen shows; <App> renders it.
-   Each call makes a fresh outlet (nonce), so a screen always starts from a clean element. ---------- */
+/* ---------- router: real paths, /name or /name/param (e.g. /accounts, /creator/<id>, /orders/disputes).
+   route() decides which screen shows; <App> renders it. Each call makes a fresh outlet (nonce), so a screen always
+   starts from a clean element. Links are plain <a href="/…">: a click on one inside the app moves with the History
+   API instead of reloading, and back / forward work. Old links (#name-param) are moved to their path.
+   The host must answer every path with index.html (vercel.json; Vite's dev server already does). ---------- */
 const views = {};
 let current = null, nonce = 0, booted = false;
 const routeSubs = new Set();
 const register = (name, def) => { views[name] = def; if (booted) route(); };
-const parse = () => { const h = location.hash.replace(/^#/, ''); const i = h.indexOf('-'); return i < 0 ? { name: h, param: null } : { name: h.slice(0, i), param: h.slice(i + 1) }; };
-const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+/* '#creator-12' or 'creator-12' (the old form) -> '/creator/12'; a path stays as it is */
+const toPath = to => {
+  const s = String(to || '');
+  if (s.startsWith('/')) return s;
+  const h = s.replace(/^#/, ''), i = h.indexOf('-');
+  return '/' + (i < 0 ? h : h.slice(0, i) + '/' + h.slice(i + 1));
+};
+const parse = () => {
+  const [name = '', ...rest] = location.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  return { name: decodeURIComponent(name), param: rest.length ? decodeURIComponent(rest.join('/')) : null };
+};
+const here = () => location.pathname + location.search;
+/* the screen a signed-out visit asked for (a shared /creator/<id> link, a new tab): sign-in goes on there */
+const AFTER = 'll-after-login';
+const afterLogin = {
+  set(p) { try { if (p && p !== '/' && !p.startsWith('/login')) sessionStorage.setItem(AFTER, p); } catch (e) { /* storage off */ } },
+  take() { try { const p = sessionStorage.getItem(AFTER); sessionStorage.removeItem(AFTER); return p && p.startsWith('/') && !p.startsWith('//') ? p : null; } catch (e) { return null; } }
+};
+/* go to a screen (a new history entry); replace: the same, in place of this entry */
+const go = to => { const p = toPath(to); if (p !== here()) history.pushState(null, '', p); route(); };
+const replace = to => { const p = toPath(to); if (p !== here()) history.replaceState(null, '', p); route(); };
+/* an old #name-param address (a bookmark, a shared link) becomes its path */
+const fromHash = () => { const h = location.hash.replace(/^#/, ''), name = h.split('-')[0]; if (h && views[name]) { history.replaceState(null, '', toPath(h)); return true; } return false; };
 function route() {
+  fromHash();
   let { name, param } = parse();
   if (!views[name]) { name = LLD_DATA.session.signedIn ? 'home' : 'login'; param = null; }
   const v = views[name];
-  if (v.auth !== false && !LLD_DATA.session.signedIn && name !== 'login') { location.replace('#login'); return; }
+  if (v.auth !== false && !LLD_DATA.session.signedIn && name !== 'login') { afterLogin.set(here()); replace('/login'); return; }
+  dispatchEvent(new Event('ll-route'));   // menus and motion close what belongs to the screen being left
   closeSheet(true);
   current = { name, param, view: v, focus: v.shell === 'focus', nonce: ++nonce };
   routeSubs.forEach(f => f());
 }
 const router = { get current() { return current; }, on(f) { routeSubs.add(f); return () => routeSubs.delete(f); } };
-addEventListener('hashchange', route);
+addEventListener('popstate', route);
+addEventListener('hashchange', () => { if (fromHash()) route(); });
+/* a click on a link to one of the app's screens: move without reloading. New tab / window, downloads, other sites
+   and the API are left to the browser. */
+function onLink(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest && e.target.closest('a[href]');
+  if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+  const raw = a.getAttribute('href');
+  if (!raw || raw.startsWith('#')) return;   // in-page anchors such as "Skip to content"
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin || !views[url.pathname.split('/')[1] || '']) return;
+  e.preventDefault();
+  go(url.pathname + url.search);
+}
 
 /* ---------- chrome numbers (side menu badges): read by the shell components ----------
    From GET /v1/admin/system/counts/ (see lib/live.js), and the admin's unread notifications. */
@@ -153,13 +193,14 @@ function icon(n, cls = '') {
 /* ---------- motion API (implemented in motion.js; safe no-ops until then) ---------- */
 const motion = { enter() {}, stagger() {}, count(el, to, fmt) { if (el) el.textContent = fmt ? fmt(to) : to; }, press() {}, swipe() { return () => {}; }, reveal() {}, celebrate() {}, flip(fn) { fn && fn(); } };
 
-Object.assign(LLD, { RM, $, $$, esc, inr, compact, fmtDate, daysLeft, ago, D, store, register, go, route, views, router, chrome, sheets,
+Object.assign(LLD, { RM, $, $$, esc, inr, compact, fmtDate, daysLeft, ago, D, store, register, go, replace, toPath, afterLogin, route, views, router, chrome, sheets,
   setBadges, current: () => current, openSheet, closeSheet, toast, icon, iconPath: n => P[n] || P.info, initials, motion });
 
 LLD.boot = () => {
   if (booted) return;
   booted = true;
   document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });
+  document.addEventListener('click', onLink);
   route();
 };
 

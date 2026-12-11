@@ -151,17 +151,17 @@ export const mapNotification = n => ({
 /* an admin notification points at a record; turn that into a console route */
 function linkOf(n) {
   const l = str(pick(n.link, n.url, n.href));
-  if (l.startsWith('#')) return l;
+  if (l.startsWith('#') || l.startsWith('/')) return l;   // L.go takes either
   const t = str(pick(n.targetType, n.entityType, n.objectType, n.resourceType, n.type)).toLowerCase(), id = str(pick(n.targetId, n.entityId, n.objectId, n.resourceId));
   if (!id) return '';
-  if (/verif|kyc/.test(t)) return '#verify-' + id;
-  if (/campaign/.test(t)) return '#campaign-' + id;
-  if (/ticket|support/.test(t)) return '#ticket-' + id;
-  if (/dispute/.test(t)) return '#dispute-' + id;
-  if (/order|escrow/.test(t)) return '#order-' + id;
-  if (/report|abuse/.test(t)) return '#report-' + id;
-  if (/brand/.test(t)) return '#brand-' + id;
-  if (/creator/.test(t)) return '#creator-' + id;
+  if (/verif|kyc/.test(t)) return '/verify/' + id;
+  if (/campaign/.test(t)) return '/campaign/' + id;
+  if (/ticket|support/.test(t)) return '/ticket/' + id;
+  if (/dispute/.test(t)) return '/dispute/' + id;
+  if (/order|escrow/.test(t)) return '/order/' + id;
+  if (/report|abuse/.test(t)) return '/report/' + id;
+  if (/brand/.test(t)) return '/brand/' + id;
+  if (/creator/.test(t)) return '/creator/' + id;
   return '';
 }
 export async function fetchNotifications() { return (await api.notifications()).rows.map(mapNotification); }

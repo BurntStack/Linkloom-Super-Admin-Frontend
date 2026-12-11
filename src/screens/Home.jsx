@@ -73,13 +73,13 @@ const chainCount = c => (c && typeof c === 'object' ? num(pick(c.count, c.entrie
 /* alerts: suspicious bids, payment complaints, disputes due within 2 days */
 function alertsOf(x) {
   const out = [];
-  (x.bids || []).filter(a => a.status === 'open').forEach(a => out.push({ g: 'bids', id: a.id, ic: 'bids', tone: a.risk >= 70 ? 'err' : 'warn', title: a.pattern, text: a.detail, risk: a.risk, meta: L.ago(a.at), go: '#marketplace-bids', cta: 'Review bids' }));
+  (x.bids || []).filter(a => a.status === 'open').forEach(a => out.push({ g: 'bids', id: a.id, ic: 'bids', tone: a.risk >= 70 ? 'err' : 'warn', title: a.pattern, text: a.detail, risk: a.risk, meta: L.ago(a.at), go: '/marketplace/bids', cta: 'Review bids' }));
   (x.disp || []).filter(d => d.status === 'open').forEach(d => {
     const o = d.orderRec || {}, days = daysTo(d.sla), pay = /pay/.test(d.kind);
     if (!pay && (days == null || days > 2)) return;
     out.push({ g: pay ? 'pay' : 'disp', id: d.id, ic: pay ? 'coin' : 'flag', tone: pay ? 'escrow' : days <= 1 ? 'warn' : 'plain',
       title: pay ? `Payment complaint${o.creatorName ? ' from ' + first(o.creatorName) : ''}` : `Dispute ${(d.ref || d.id.slice(0, 8)).toUpperCase()}${o.brandName && o.creatorName ? ` · ${o.brandName} and ${o.creatorName}` : ''}`,
-      text: d.claim, meta: dueTxt(days), urgent: days != null && days <= 1, amt: o.amount, go: '#dispute-' + d.id, cta: pay ? 'Check payout' : 'Arbitrate' });
+      text: d.claim, meta: dueTxt(days), urgent: days != null && days <= 1, amt: o.amount, go: '/dispute/' + d.id, cta: pay ? 'Check payout' : 'Arbitrate' });
   });
   return out;
 }
@@ -134,19 +134,19 @@ export default function Home() {
     const top = [...pend].sort((a, b) => vFlags(b, ageFrom).length - vFlags(a, ageFrom).length || (Date.parse(a.submitted) || 0) - (Date.parse(b.submitted) || 0)).slice(0, 4);
     objs.push(<li className="home-obj home-vq" key="vq">
       <div className="home-obj-top"><span className="pill pill-info"><Icon n="verified" />{plural(pend.length, 'verification')} waiting</span>{over ? <span className="home-due"><Icon n="clock" />{over} past the 24 h target</span> : null}</div>
-      <ul className="home-q">{top.map(v => { const f = vFlags(v, ageFrom), k = v.kind, h = hoursSince(v.submitted); return <li key={v.id}><a className="home-q-a" href={`#verify-${v.id}`}>
+      <ul className="home-q">{top.map(v => { const f = vFlags(v, ageFrom), k = v.kind, h = hoursSince(v.submitted); return <li key={v.id}><a className="home-q-a" href={`/verify/${v.id}`}>
         <HAv name={v.name} kind={k} /><span className="home-q-t"><b className={`is-${k}`}>{v.name}</b><span>{k === 'brand' ? 'Brand · GSTIN, PAN, signatory' : 'Creator · ID, PAN, bank, socials'}</span></span>
         <span className="home-q-m">{f.length ? <span className="pill pill-err"><Icon n="alert" />{f[0]}{f.length > 1 ? ` +${f.length - 1}` : ''}</span> : null}<span className={`home-q-age num ${h > 24 ? 'is-late' : ''}`}>{!v.submitted ? '' : h < 1 ? 'just now' : h < 24 ? Math.round(h) + ' h' : Math.floor(h / 24) + ' d ' + Math.round(h % 24) + ' h'}</span></span></a></li>; })}</ul>
-      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="#verify">Open the desk</Lq>{flagged ? <span className="home-obj-foot">{plural(flagged, 'has', 'have')} a problem to look at</span> : null}</div>
+      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="/verify">Open the desk</Lq>{flagged ? <span className="home-obj-foot">{plural(flagged, 'has', 'have')} a problem to look at</span> : null}</div>
     </li>);
   }
   if (repOpen.length) {
     objs.push(<li className="home-obj home-rep" key="rep">
       <div className="home-obj-top"><span className="pill pill-err"><Icon n="flag" />{plural(repOpen.length, 'open report')}</span><span className="home-due">{repOpen.reduce((n, rp) => n + rp.count, 0)} flags in total</span></div>
-      <ul className="home-rl">{repOpen.slice(0, 3).map(rp => <li key={rp.id}><a className="home-rl-a" href={`#report-${rp.id}`}>
+      <ul className="home-rl">{repOpen.slice(0, 3).map(rp => <li key={rp.id}><a className="home-rl-a" href={`/report/${rp.id}`}>
         <span className={`home-sev is-${rp.severity}`}><i></i><i></i><i></i><span className="sr-only">{rp.severity} severity</span></span>
         <span className="home-rl-t"><span className="home-rl-k">{rp.type} · {rp.count > 1 ? `${rp.count} reports` : `by ${rp.by}`}</span><b>{rp.reason}</b>{rp.excerpt ? <q>{rp.excerpt}</q> : <span className="home-rl-x">{rp.target}</span>}</span></a></li>)}</ul>
-      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="#moderation">Review reports</Lq></div>
+      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="/moderation">Review reports</Lq></div>
     </li>);
   }
   if (dOpen.length) {
@@ -157,7 +157,7 @@ export default function Home() {
       <p className="home-disp-c">{`“${dp.claim}”`}</p>
       {o.amount ? <p className="t-money home-disp-v">{L.inr(o.amount)}</p> : null}
       <p className="home-disp-s"><span className="pill pill-escrow"><Icon n="lock" />Held in escrow</span><span>{o.title}</span></p>
-      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href={`#dispute-${dp.id}`}>Arbitrate</Lq>{dOpen.length > 1 ? <a className="btn-q" href="#orders-disputes">+{dOpen.length - 1} more open</a> : null}</div>
+      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href={`/dispute/${dp.id}`}>Arbitrate</Lq>{dOpen.length > 1 ? <a className="btn-q" href="/orders/disputes">+{dOpen.length - 1} more open</a> : null}</div>
       <p className="home-disp-f">Force release or refund, each with a reason on record.</p>
     </li>);
   }
@@ -165,10 +165,10 @@ export default function Home() {
   if (tix.length) {
     objs.push(<li className="home-obj home-rep" key="sup">
       <div className="home-obj-top"><span className="pill pill-info"><Icon n="chat" />{plural(tix.length, 'open ticket')}</span>{tix.some(t => t.priority === 'urgent' || t.priority === 'high') ? <span className="home-due"><Icon n="alert" />{tix.filter(t => t.priority === 'urgent' || t.priority === 'high').length} high priority</span> : null}</div>
-      <ul className="home-rl">{tix.slice(0, 3).map(t => <li key={t.id}><a className="home-rl-a" href={`#ticket-${t.id}`}>
+      <ul className="home-rl">{tix.slice(0, 3).map(t => <li key={t.id}><a className="home-rl-a" href={`/ticket/${t.id}`}>
         <span className={`home-sev is-${t.priority === 'urgent' || t.priority === 'high' ? 'high' : t.priority === 'low' ? 'low' : 'medium'}`}><i></i><i></i><i></i><span className="sr-only">{t.priority} priority</span></span>
         <span className="home-rl-t"><span className="home-rl-k">{[t.role, t.who].filter(Boolean).join(' · ')}{t.at ? ' · ' + L.ago(t.at) : ''}</span><b>{t.subject}</b></span></a></li>)}</ul>
-      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="#support">Open support</Lq></div>
+      <div className="home-obj-act"><Lq as="a" className="lq-p lq-sm" href="/support">Open support</Lq></div>
     </li>);
   }
 
@@ -192,14 +192,14 @@ export default function Home() {
         </dl>
         <div className="home-comm">
           <p><b>Commission {L.inr(0)}</b> · No commission under the subscription model <span className="pill pill-line home-comm-r">Rate {cm}%</span></p>
-          <p className="home-comm-s">Gateway fees{gw != null ? ` (${gw}%)` : ''} are a Linkloom cost, never charged to brands or creators. {can('finance') ? <a className="btn-q" href="#finance">Financials<Icon n="arrow" /></a> : null}</p>
+          <p className="home-comm-s">Gateway fees{gw != null ? ` (${gw}%)` : ''} are a Linkloom cost, never charged to brands or creators. {can('finance') ? <a className="btn-q" href="/finance">Financials<Icon n="arrow" /></a> : null}</p>
         </div>
       </section>
 
       <section className="home-today" aria-labelledby="homeUrgH">
         <div className="home-sec-h"><h2 className="t-h2" id="homeUrgH">Urgent actions</h2></div>
         {objs.length ? <ul className={`home-strip home-strip-${Math.min(objs.length, 3)}`}>{objs}</ul>
-          : <div className="empty home-empty"><img src="assets/step-05-stamp.svg" width="160" height="117" alt="" /><p className="t-h3">The desks are clear.</p><p className="muted">Verifications, reports and disputes show up here as they arrive.</p></div>}
+          : <div className="empty home-empty"><img src="/assets/step-05-stamp.svg" width="160" height="117" alt="" /><p className="t-h3">The desks are clear.</p><p className="muted">Verifications, reports and disputes show up here as they arrive.</p></div>}
       </section>
 
       <div className="home-two">
@@ -216,7 +216,7 @@ export default function Home() {
         </section>
 
         {x.audit ? <section className="home-act card" aria-labelledby="homeActH">
-          <div className="home-act-h"><h2 className="t-h3" id="homeActH">Recent activity</h2><a className="btn-q" href="#audit">Audit log<Icon n="arrow" /></a></div>
+          <div className="home-act-h"><h2 className="t-h3" id="homeActH">Recent activity</h2><a className="btn-q" href="/audit">Audit log<Icon n="arrow" /></a></div>
           {x.audit.length ? <ol className="home-act-l">{x.audit.slice(0, 5).map((e, i) => { const isMe = e.who === s.me.name || (s.me.email && e.who === s.me.email); return <li key={e.id || i}>
             <HAv name={e.who} kind={isMe ? 'me' : 'admin'} />
             <div className="home-act-t"><p><b>{isMe ? 'You' : first(e.who)}</b> {auditLabel(e.action).toLowerCase()}</p><p className="home-act-x">{e.target}</p></div>

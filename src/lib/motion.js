@@ -115,7 +115,7 @@ import LLD from './core.js';
 
   /* route bookkeeping: count/stagger/reveal behave differently while a screen is entering */
   let lastKey = null, lastName = null, entT = -1e9, booted = false;
-  const entering = () => (location.hash || '#') !== lastKey || performance.now() - entT < 700;
+  const entering = () => location.pathname !== lastKey || performance.now() - entT < 700;
 
   /* ---------- the mask and rise (headings): rises 14px from behind its own baseline ---------- */
   function maskRise(h, { delay = 0, dur = 440, y = 14 } = {}) {
@@ -168,7 +168,7 @@ import LLD from './core.js';
     } catch (e) { warn(e); return Promise.resolve(); }
   }
   function enter(el, ctx = {}) {
-    const key = location.hash || '#', name = ctx.name || '';
+    const key = location.pathname, name = ctx.name || '';
     const first = !booted; booted = true;
     const same = !first && key === lastKey, sameScreen = !first && name === lastName;
     lastKey = key; lastName = name; entT = performance.now();
@@ -1170,7 +1170,7 @@ import LLD from './core.js';
   }
 
   /* a moment belongs to the screen it happened on: leaving the route ends it */
-  addEventListener('hashchange', () => { if (cel) cel.kill(); TL.fade(); }, true);
+  addEventListener('ll-route', () => { if (cel) cel.kill(); TL.fade(); });
 
   Object.assign(LLD.motion, { enter, stagger, count, tick: count, press, swipe, reveal, celebrate, flip, shake, swap, flood, roll, print, fresh, rings, scan,
     thread, lock, pull, unspool, check, morph, lift, bump, navItem, preload: o => preload({ force: true, ...o }) || Promise.resolve(), ease: E, dur: D, ready: true });

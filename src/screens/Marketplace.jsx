@@ -69,14 +69,14 @@ function TabCampaigns() {
       <Seg label="Show" value={u.filter} onChange={v => { u.filter = v; rerender(); }} opts={[['pending', 'To review'], ['flagged', 'Flagged'], ['live', 'Live'], ['hidden', 'Hidden'], ['rejected', 'Rejected'], ['removed', 'Removed'], ['all', 'All']].map(([k, t]) => [k, t, num(counts[k]) ?? undefined])} />
       <RoleNote area="campaigns" doing="Moderating campaigns" />
       {p.err ? <Failed err={p.err} retry={p.reload} what="Campaigns" /> : p.loading ? <Loading what="campaigns" />
-        : rows.length ? <ul className="adm-list no-anchor">{rows.map(c => <Fragment key={c.id}><Row href={`#campaign-${c.id}`} kind="brand" title={c.title}
+        : rows.length ? <ul className="adm-list no-anchor">{rows.map(c => <Fragment key={c.id}><Row href={`/campaign/${c.id}`} kind="brand" title={c.title}
             sub={[c.brand || 'Brand not given', plat(c.platform), c.createdAt ? `Sent ${when(c.createdAt)}` : ''].filter(Boolean).join(' · ')}
             pills={<><Status s={c.status} />{c.flags ? <span className="pill pill-err"><Icon n="flag" />{c.flags}</span> : null}<span className="pill pill-line">{`${c.bids} bid${c.bids === 1 ? '' : 's'}`}</span></>}
             right={budget(c)} />
             {u.filter === 'pending' || isPending(c.review) ? <li className="adm-acts mk-quick" aria-label={`Decide on ${c.title}`}>
               <ActBtn area="campaigns" ic="check" tone="p" onClick={quick(c, 'approve')}>Approve</ActBtn>
               <ActBtn area="campaigns" ic="close" onClick={quick(c, 'reject')}>Reject</ActBtn>
-              <a className="btn-q" href={`#campaign-${c.id}`}>Review details</a>
+              <a className="btn-q" href={`/campaign/${c.id}`}>Review details</a>
             </li> : null}</Fragment>)}</ul>
         : <Empty title={u.filter === 'pending' ? 'No campaigns waiting for review.' : 'No campaigns here.'} text="New campaigns show up when brands post them." />}
       <More p={p} />
@@ -89,7 +89,7 @@ function CampaignDetail({ id }) {
   const root = useRef(null);
   const r = useLoad(() => api.campaign(id), [id]);
   useStagger(root, '.adm-card', [!!r.data]);
-  const back = <a className="btn-q adm-back" href="#marketplace-campaigns"><Icon n="back" />Campaigns</a>;
+  const back = <a className="btn-q adm-back" href="/marketplace/campaigns"><Icon n="back" />Campaigns</a>;
   if (r.err) return <div className="view-in adm">{back}<Failed err={r.err} retry={r.reload} what="This campaign" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this campaign" /></div>;
   const d = r.data, c = camp(d);
@@ -117,7 +117,7 @@ function CampaignDetail({ id }) {
       <header className="adm-mast">
         <div className="adm-mast-t"><p className="row wrap">{known ? <Status s={rv} text={`Review: ${label(rv)}`} /> : <span className="pill pill-warn">Review state not sent</span>}{c.lifecycle ? <Status s={c.lifecycle} text={`Brief: ${label(c.lifecycle)}`} /> : null}{c.platform ? <span className="pill pill-line"><Glyph p={c.platform} />{plat(c.platform)}</span> : null}</p>
           <h1 className="t-h1">{c.title}</h1>
-          <p className="muted">{c.brand ? <Who kind="b" name={c.brand} sub="Brand" href={c.brandId ? `#brand-${c.brandId}` : ''} /> : 'Brand not given'}</p></div>
+          <p className="muted">{c.brand ? <Who kind="b" name={c.brand} sub="Brand" href={c.brandId ? `/brand/${c.brandId}` : ''} /> : 'Brand not given'}</p></div>
         <dl className="adm-band" style={{ flex: '1 1 320px' }}><div><dt>Budget</dt><dd>{budget(c)}</dd></div><div><dt>Bids</dt><dd>{c.bids}</dd></div>{c.closesAt ? <div><dt>Closes</dt><dd>{L.fmtDate(c.closesAt)}</dd></div> : null}</dl>
       </header>
       <div className="adm-grid">
@@ -228,7 +228,7 @@ function TabFeatured() {
         <span className="adm-row-t"><b>{nameOf(c.creator || c)}</b><span>{str(pick(c.handle, c.creator && c.creator.handle, c.city))}</span></span>
         <button className="ibtn" type="button" aria-label="Move up" disabled={!i || !can('catalog')} onClick={() => move(i, -1)}><Icon n="down" style={{ transform: 'rotate(180deg)' }} /></button>
         <button className="ibtn" type="button" aria-label="Move down" disabled={i === order.length - 1 || !can('catalog')} onClick={() => move(i, 1)}><Icon n="down" /></button>
-        <a className="btn-q" href={`#creator-${cid(c)}`}>Open</a></div></li>)}</ol>
+        <a className="btn-q" href={`/creator/${cid(c)}`}>Open</a></div></li>)}</ol>
         : <Empty title="No featured creators." text="Feature a creator from their account page." />}
       {order.length ? <div className="row wrap"><Lq className="lq-p lq-sm" onClick={save} disabled={!dirty || busy || !can('catalog')}>{busy ? 'Saving…' : 'Save order'}</Lq>{dirty ? <button className="btn-q" type="button" onClick={() => setOrder(r.data.rows)}>Undo changes</button> : null}</div> : null}
     </div>
@@ -269,7 +269,7 @@ function Marketplace({ param }) {
   return (
     <div className="view-in mk adm" ref={root}>
       <header className="mx-head"><div className="mx-head-t"><h1 className="t-h1">Marketplace</h1><p className="muted">Campaign moderation, bidding, reviews and what creators see first.</p></div></header>
-      <nav className="chips mx-filter mk-tabs" aria-label="Marketplace sections">{TABS.map(([k, n]) => <a className="chip mk-tab" href={`#marketplace-${k}`} aria-current={k === tab ? 'page' : undefined} key={k}>{n}</a>)}</nav>
+      <nav className="chips mx-filter mk-tabs" aria-label="Marketplace sections">{TABS.map(([k, n]) => <a className="chip mk-tab" href={`/marketplace/${k}`} aria-current={k === tab ? 'page' : undefined} key={k}>{n}</a>)}</nav>
       <div className="mk-pane no-anchor" id="mkPane"><Pane key={tab} /></div>
     </div>
   );

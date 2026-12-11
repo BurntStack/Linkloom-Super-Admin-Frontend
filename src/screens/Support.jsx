@@ -48,7 +48,7 @@ const tk = t => {
 };
 const StatusPill = ({ s }) => <span className={`pill ${s === 'resolved' ? 'pill-ok' : s === 'waiting_on_user' ? 'pill-warn' : s === 'closed' ? 'pill-paper' : 'pill-err'}`}>{STATUS[s]}</span>;
 const PrioPill = ({ p }) => (p === 'high' || p === 'urgent' ? <span className={`pill ${p === 'urgent' ? 'pill-err' : 'pill-warn'}`}>{label(p)}</span> : null);
-const profileHref = t => (!t.profileId ? '' : t.role === 'brand' ? `#brand-${t.profileId}` : `#creator-${t.profileId}`);
+const profileHref = t => (!t.profileId ? '' : t.role === 'brand' ? `/brand/${t.profileId}` : `/creator/${t.profileId}`);
 
 function Queue() {
   const root = useRef(null);
@@ -68,7 +68,7 @@ function Queue() {
       </div>
       {p.err ? (off(p.err) ? <NotConnectedNote what="Support" needs={['GET /v1/admin/support/tickets/', 'GET /v1/admin/support/tickets/<id>/', 'POST …/reply/ · …/notes/ · …/assign/', 'PATCH /v1/admin/support/tickets/<id>/']} /> : <Failed err={p.err} retry={p.reload} what="Support tickets" />)
         : p.loading ? <Loading what="support tickets" />
-        : rows.length ? <ul className="adm-list no-anchor">{rows.map(t => <Row key={t.id} href={`#ticket-${t.id}`} title={t.subject}
+        : rows.length ? <ul className="adm-list no-anchor">{rows.map(t => <Row key={t.id} href={`/ticket/${t.id}`} title={t.subject}
             sub={[t.ref, t.who && `${t.who}${t.role ? ` (${t.role})` : ''}`, TOPIC[t.topic] || label(t.topic || 'other'), t.assignee ? `with ${t.assignee}` : 'unassigned'].filter(Boolean).join(' · ')}
             pills={<><PrioPill p={t.priority} /><StatusPill s={t.status} /></>}
             right={t.status === 'open' && t.waitingSince ? `waiting ${ago(t.waitingSince).replace(' ago', '')}` : ago(t.updatedAt)} />)}</ul>
@@ -119,7 +119,7 @@ function Detail({ id }) {
   const root = useRef(null);
   const r = useLoad(() => api.supportTicket(id), [id]);
   useStagger(root, '.adm-card', [!!r.data]);
-  const back = <a className="btn-q adm-back" href="#support"><Icon n="back" />Support tickets</a>;
+  const back = <a className="btn-q adm-back" href="/support"><Icon n="back" />Support tickets</a>;
   if (r.err) return <div className="view-in adm">{back}{off(r.err) ? <NotConnectedNote what="Support" needs={['GET /v1/admin/support/tickets/<id>/']} /> : <Failed err={r.err} retry={r.reload} what="This ticket" />}</div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this ticket" /></div>;
   const t = tk(r.data), me = data.me && data.me.id;
@@ -166,7 +166,7 @@ function Detail({ id }) {
           {t.order ? <section className="card adm-card"><h2 className="t-h3">Deal</h2>
             <p><b>{t.order.title}</b></p>
             <p className="muted">{[t.order.status && label(t.order.status), t.order.amount != null && inr(t.order.amount)].filter(Boolean).join(' · ')}</p>
-            <a className="btn-q" href={`#order-${t.order.id}`}>Open in Orders &amp; escrow</a>
+            <a className="btn-q" href={`/order/${t.order.id}`}>Open in Orders &amp; escrow</a>
           </section> : null}
         </div>
       </div>

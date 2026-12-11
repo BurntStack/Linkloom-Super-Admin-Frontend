@@ -67,7 +67,7 @@ function PasswordForm({ close, lead }) {
   );
 }
 const changePassword = () => L.openSheet({ title: 'Change password', body: o => <PasswordForm close={o.close} /> });
-const mustChangePassword = () => L.openSheet({ title: 'Choose your own password', body: o => <PasswordForm close={(...a) => { o.close(...a); L.go('#home'); }}
+const mustChangePassword = () => L.openSheet({ title: 'Choose your own password', body: o => <PasswordForm close={(...a) => { o.close(...a); L.go('/home'); }}
   lead="You signed in with a temporary password. Choose your own before you continue: until then the console cannot load anything else." /> });
 
 /* ---------- your authenticator: replace the app (new phone, or moving apps) ---------- */

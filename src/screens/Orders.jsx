@@ -55,7 +55,7 @@ function OrderList() {
         {u.status ? <button className="btn-q" type="button" onClick={() => { u.status = ''; rerender(); }}><Icon n="close" />{`Stage: ${label(u.status)}`}</button> : null}
       </form>
       {p.err ? <Failed err={p.err} retry={p.reload} what="Orders" /> : p.loading ? <Loading what="orders" />
-        : rows.length ? <ul className="adm-list no-anchor">{rows.map(o => <Row key={o.id} href={`#order-${o.id}`} title={o.title || `Order ${o.ref}`}
+        : rows.length ? <ul className="adm-list no-anchor">{rows.map(o => <Row key={o.id} href={`/order/${o.id}`} title={o.title || `Order ${o.ref}`}
             sub={[o.creator && `Creator ${o.creator}`, o.brand && `Brand ${o.brand}`, when(o.at)].filter(Boolean).join(' · ')}
             pills={<><Status s={o.status} />{o.disputeId ? <span className="pill pill-err"><Icon n="alert" />Disputed</span> : null}</>} right={inr(o.price)} />)}</ul>
         : <Empty title="No orders here." />}
@@ -77,7 +77,7 @@ function DisputeList() {
     <div className="stack" ref={root}>
       <Seg label="Status" value={u.dstatus} onChange={v => { u.dstatus = v; rerender(); }} opts={[['open', 'Open'], ['resolved', 'Resolved'], ['', 'All']]} />
       {p.err ? <Failed err={p.err} retry={p.reload} what="Disputes" /> : p.loading ? <Loading what="disputes" />
-        : p.rows.length ? <ul className="adm-list no-anchor">{p.rows.map(disp).map(x => <Row key={x.id} href={`#dispute-${x.id}`} title={x.reason ? label(x.reason) : 'Dispute'}
+        : p.rows.length ? <ul className="adm-list no-anchor">{p.rows.map(disp).map(x => <Row key={x.id} href={`/dispute/${x.id}`} title={x.reason ? label(x.reason) : 'Dispute'}
             sub={[x.by && `Raised by ${x.by}`, when(x.at)].filter(Boolean).join(' · ')} pills={<Status s={x.status} />} right={x.amount != null ? inr(x.amount) : null} />)}</ul>
         : <Empty title="No disputes here." text="Disputes raised on orders show up here." />}
       <More p={p} />
@@ -103,7 +103,7 @@ function OrderDetail({ id }) {
   const root = useRef(null);
   const r = useLoad(() => api.order(id), [id]);
   useStagger(root, '.adm-card', [!!r.data]);
-  const back = <a className="btn-q adm-back" href="#orders"><Icon n="back" />Orders</a>;
+  const back = <a className="btn-q adm-back" href="/orders"><Icon n="back" />Orders</a>;
   if (r.err) return <div className="view-in adm">{back}<Failed err={r.err} retry={r.reload} what="This order" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this order" /></div>;
   const d = r.data, o = ord(d), b = (d.breakdown && typeof d.breakdown === 'object' ? d.breakdown : d.financials && typeof d.financials === 'object' ? d.financials : d);
@@ -126,7 +126,7 @@ function OrderDetail({ id }) {
           <section className="card adm-card"><h2 className="t-h3">Escrow override</h2>
             {!can('money') ? <p className="adm-role"><Icon n="lock" /><span>{`Releasing or refunding needs the ${whoCan('money')} role.`}</span></p>
               : <p className="muted t-small">Use only when a dispute or a support case requires it. Every override is sealed in the audit log.</p>}
-            {o.disputeId ? <a className="btn-q" href={`#dispute-${o.disputeId}`}><Icon n="alert" />Open the dispute</a> : null}
+            {o.disputeId ? <a className="btn-q" href={`/dispute/${o.disputeId}`}><Icon n="alert" />Open the dispute</a> : null}
             <div className="adm-acts">
               <ActBtn area="money" ic="send" tone="p" disabled={settled} onClick={() => moneyAction('release', money, o.disputeId, after)}>Force-release</ActBtn>
               <ActBtn area="money" ic="refund" disabled={settled} onClick={() => moneyAction('refund', money, o.disputeId, after)}>Refund</ActBtn>
@@ -143,7 +143,7 @@ function DisputeDetail({ id }) {
   const root = useRef(null);
   const r = useLoad(() => api.dispute(id), [id]);
   useStagger(root, '.adm-card', [!!r.data]);
-  const back = <a className="btn-q adm-back" href="#orders-disputes"><Icon n="back" />Disputes</a>;
+  const back = <a className="btn-q adm-back" href="/orders/disputes"><Icon n="back" />Disputes</a>;
   if (r.err) return <div className="view-in adm">{back}<Failed err={r.err} retry={r.reload} what="This dispute" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this dispute" /></div>;
   const d = r.data, x = disp(d), open = !/resolv|closed|released|refunded/.test(x.status);
@@ -156,7 +156,7 @@ function DisputeDetail({ id }) {
     <div className="view-in adm" ref={root}>
       {back}
       <Head eyebrow="Dispute" title={x.reason ? label(x.reason) : 'Dispute'} lede={[x.by && `Raised by ${x.by}`, when(x.at)].filter(Boolean).join(' · ')}>
-        <Status s={x.status} />{x.orderId ? <a className="btn-q" href={`#order-${x.orderId}`}>Open the order</a> : null}
+        <Status s={x.status} />{x.orderId ? <a className="btn-q" href={`/order/${x.orderId}`}>Open the order</a> : null}
       </Head>
       <div className="adm-grid">
         <div className="adm-col">
@@ -186,7 +186,7 @@ function Orders({ param }) {
   return (
     <div className="view-in adm or" ref={root}>
       <Head eyebrow="Orders & escrow" title={tab === 'disputes' ? 'Disputes' : 'Orders'} lede="Every order, where its money is, and dispute mediation. Money is shown in rupees from integer paise." />
-      <nav className="chips" aria-label="Orders sections"><a className="chip" href="#orders" aria-current={tab === 'orders' ? 'page' : undefined}>Orders</a><a className="chip" href="#orders-disputes" aria-current={tab === 'disputes' ? 'page' : undefined}>Disputes</a></nav>
+      <nav className="chips" aria-label="Orders sections"><a className="chip" href="/orders" aria-current={tab === 'orders' ? 'page' : undefined}>Orders</a><a className="chip" href="/orders/disputes" aria-current={tab === 'disputes' ? 'page' : undefined}>Disputes</a></nav>
       <RoleNote area="finance" doing="Seeing orders" />
       {tab === 'disputes' ? <DisputeList /> : <OrderList />}
     </div>

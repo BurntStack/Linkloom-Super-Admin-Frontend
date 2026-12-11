@@ -166,7 +166,7 @@ import L from './core.js';
   doc.addEventListener('pointerdown', e => { if (open && !open.lb.contains(e.target) && !open.btn.contains(e.target)) close(); }, true);
   addEventListener('scroll', e => { if (open && !(e.target instanceof Node && open.lb.contains(e.target))) close(); }, true);
   addEventListener('resize', () => open && close(true));
-  addEventListener('hashchange', () => close(true));
+  addEventListener('ll-route', () => close(true));
 
   const scan = root => { if (root.matches && root.matches('select.select')) enhance(root); root.querySelectorAll && root.querySelectorAll('select.select').forEach(enhance); };
   let queued = false;

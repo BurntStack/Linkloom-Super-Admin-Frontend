@@ -126,7 +126,7 @@ function problems(v) {
     if (mail && per.mailVerified === false) p.push({ block: false, h: 'Email not verified', d: `${mail} has not been confirmed by link.` });
     if (b.gstin && b.gstinStatus && !/active/i.test(b.gstinStatus)) p.push({ block: false, h: `GSTIN is ${b.gstinStatus.toLowerCase()}`, d: 'The GST portal does not show it as active. GSTIN is optional, so this alone does not stop approval.' });
     const acc = v.raw.brand && typeof v.raw.brand === 'object' ? toBrand(v.raw.brand) : null;
-    if (acc && acc.reports) p.push({ block: false, h: `${acc.reports} open reports on this brand`, d: `Its campaigns are reported in moderation.${acc.postsLast30 != null ? ` Posted ${acc.postsLast30} campaigns in the last 30 days.` : ''}`, go: '#brand-' + acc.id });
+    if (acc && acc.reports) p.push({ block: false, h: `${acc.reports} open reports on this brand`, d: `Its campaigns are reported in moderation.${acc.postsLast30 != null ? ` Posted ${acc.postsLast30} campaigns in the last 30 days.` : ''}`, go: '/brand/' + acc.id });
   }
   v.checks.forEach(c => { const s = str(pick(c.status, c.result)).toLowerCase(); if (c.blocking && !/pass|ok|match|clear/.test(s)) p.push({ block: true, h: `${str(pick(c.label, c.name, 'A check'))}: blocks approval`, d: str(pick(c.message, c.detail, 'The backend will refuse approval until this check passes.')) }); });
   return p;
@@ -143,7 +143,7 @@ function Row({ v }) {
   const c = checks(v), sl = sla(v), bad = c.filter(x => x.ok === 'bad').length, pr = problems(v).filter(x => x.block), pending = v.status === 'pending';
   return (
     <li className={'vfy-row' + (!pending ? ' is-done' : '')} data-kind={v.kind}>
-      <a className="vfy-row-a" href={`#verify-${v.id}`} aria-label={`${v.name}, ${v.kind}. ${pending ? sl.t : (STATUS[v.status] || STATUS.pending)[2]}. Open`}>
+      <a className="vfy-row-a" href={`/verify/${v.id}`} aria-label={`${v.name}, ${v.kind}. ${pending ? sl.t : (STATUS[v.status] || STATUS.pending)[2]}. Open`}>
         <Av kind={v.kind} name={v.name} src={photoOf(v.raw) || photoOf(v.raw && (v.raw.creator || v.raw.brand || v.raw.profile))} />
         <span className="vfy-row-id"><b>{v.name}</b><span><Kind k={v.kind} /><span className="num">{v.submitted ? `Sent ${L.ago(v.submitted)}` : v.email}</span></span></span>
         <ul className="vfy-sigs" aria-label="Checks">{c.filter(x => !x.api).map(x => <Sig c={x} key={x.k} />)}</ul>
@@ -182,7 +182,7 @@ function Queue() {
       {r.err ? <Failed err={r.err} retry={r.reload} what="The verification queue" /> : !r.data ? <Loading what="the verification queue" /> : <>
         <section aria-labelledby="vfyQ"><h2 className="sr-only" id="vfyQ">Waiting</h2>
           <ol className="vfy-list no-anchor" id="vfyList">{P.length ? P.map(v => <Row v={v} key={v.id} />)
-            : <li className="empty"><img src="assets/step-05-stamp.svg" width="160" height="117" alt="" /><p className="t-h3">Nothing waiting here</p><p className="muted">{`New ${u.tab === 'brand' ? 'brand ' : u.tab === 'creator' ? 'creator ' : ''}requests show up the minute they are sent.`}</p></li>}</ol></section>
+            : <li className="empty"><img src="/assets/step-05-stamp.svg" width="160" height="117" alt="" /><p className="t-h3">Nothing waiting here</p><p className="muted">{`New ${u.tab === 'brand' ? 'brand ' : u.tab === 'creator' ? 'creator ' : ''}requests show up the minute they are sent.`}</p></li>}</ol></section>
         {D.length ? <section className="vfy-done" aria-labelledby="vfyD"><h2 className="t-h3" id="vfyD">Decided <span className="vfy-seg-n num">{D.length}</span></h2>
           <div className="vfy-done-box no-anchor" tabIndex={0} role="region" aria-labelledby="vfyD"><ol className="vfy-list vfy-list--done">{D.map(v => <Row v={v} key={v.id} />)}</ol></div></section> : null}
       </>}
@@ -222,7 +222,7 @@ function CreatorBody({ v }) {
         <span className="vfy-soc-t"><b>{x.handle}</b><span>{x.p === 'youtube' ? 'YouTube' : 'Instagram'}{x.age ? ` · ${x.age} old` : ''}</span></span>
         <span className="vfy-soc-n"><b className="t-money">{x.followers != null ? L.compact(x.followers) : '—'}</b><span>{x.p === 'youtube' ? 'subscribers' : 'followers'}</span></span>
         {x.linked ? <span className="pill pill-ok"><Icon n="check" />Linked</span> : <span className="pill pill-err"><Icon n="alert" />Not linked</span>}</li>)}</ul> : <p className="muted">No social accounts sent with this request.</p>}
-      {acc && acc.followers ? <p className="vfy-note">{`On Linkloom since ${L.fmtDate(acc.joined, { year: true })}: ${L.compact(acc.followers)} followers, ${acc.jobs} jobs${acc.rating ? `, rated ${acc.rating}` : ''}.`} <a className="btn-q" href={`#creator-${acc.id}`}>Account</a></p> : null}</Card>
+      {acc && acc.followers ? <p className="vfy-note">{`On Linkloom since ${L.fmtDate(acc.joined, { year: true })}: ${L.compact(acc.followers)} followers, ${acc.jobs} jobs${acc.rating ? `, rated ${acc.rating}` : ''}.`} <a className="btn-q" href={`/creator/${acc.id}`}>Account</a></p> : null}</Card>
   </>;
 }
 function BrandBody({ v }) {
@@ -328,8 +328,8 @@ function Detail({ id }) {
   const v = r.data;
   useEffect(() => { if (v) document.title = v.name + ' · Verification · Linkloom'; }, [v && v.name]);
   useLayoutEffect(() => { if (v && root.current) mo('stagger', [...root.current.querySelectorAll('.vfy-card,.vfy-sigs--lg>li')]); }, [!!v]);
-  const back = <a className="btn-q vfy-back" href="#verify"><Icon n="back" />Verification desk</a>;
-  if (r.err) return <div className="view-in">{r.err.status === 404 ? <div className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h2">No request with that link.</p><p className="muted">It may have been withdrawn by the applicant.</p><Lq as="a" className="lq-p" href="#verify">Back to the desk</Lq></div> : <>{back}<Failed err={r.err} retry={r.reload} what="This request" /></>}</div>;
+  const back = <a className="btn-q vfy-back" href="/verify"><Icon n="back" />Verification desk</a>;
+  if (r.err) return <div className="view-in">{r.err.status === 404 ? <div className="empty"><img src="/assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h2">No request with that link.</p><p className="muted">It may have been withdrawn by the applicant.</p><Lq as="a" className="lq-p" href="/verify">Back to the desk</Lq></div> : <>{back}<Failed err={r.err} retry={r.reload} what="This request" /></>}</div>;
   if (!v) return <div className="view-in">{back}<Loading what="this request" /></div>;
 
   const c = checks(v), pr = problems(v), sl = sla(v), pending = v.status === 'pending';
@@ -382,7 +382,7 @@ function Detail({ id }) {
     });
   };
 
-  const accHref = v.account ? `#${v.kind}-${v.account}` : '';
+  const accHref = v.account ? `/${v.kind}/${v.account}` : '';
   const dec = !pending;
   return (
     <div className="view-in vfy vfy-d" ref={root}>
@@ -399,7 +399,7 @@ function Detail({ id }) {
       </header>
       {dec ? <div className={`vfy-result is-${v.status === 'info' ? 'info_requested' : v.status}`} role="status"><span className="vfy-result-i"><Icon n={v.status === 'approved' ? 'check' : v.status === 'rejected' ? 'alert' : 'send'} /></span>
         <div><p className="t-h3">{v.status === 'approved' ? 'Approved' : v.status === 'rejected' ? 'Rejected' : 'Waiting on the applicant'}</p><p className="muted">{[v.reason, v.decidedBy, v.decidedAt && L.ago(v.decidedAt)].filter(Boolean).join(' · ')}{' · Logged to audit.'}</p></div>
-        {next ? <Lq as="a" className="lq-p lq-sm" href={`#verify-${next.id}`}>{`Next: ${next.name}`}</Lq> : <Lq as="a" className="lq-s lq-sm" href="#verify">Back to the desk</Lq>}</div> : null}
+        {next ? <Lq as="a" className="lq-p lq-sm" href={`/verify/${next.id}`}>{`Next: ${next.name}`}</Lq> : <Lq as="a" className="lq-s lq-sm" href="/verify">Back to the desk</Lq>}</div> : null}
       {pr.length ? <section className="vfy-probs" aria-label="Needs your attention">{pr.map((x, i) => <div className={'vfy-prob' + (x.block ? ' is-block' : '')} key={i}><span className="vfy-prob-i"><Icon n={x.block ? 'alert' : 'info'} /></span><div><p className="vfy-prob-h">{x.h}</p><p>{x.d}{x.go ? <> <a className="btn-q" href={x.go}>Open brand</a></> : null}</p></div></div>)}</section> : null}
       <ul className="vfy-sigs vfy-sigs--lg" aria-label="Checks">{c.map(x => <li className={`vfy-sig is-${x.ok}`} key={x.k}><span className="vfy-sig-i"><Icon n={sigIc(x.ok)} /></span><span className="vfy-sig-t"><b>{x.n}</b><span>{x.t}</span></span></li>)}</ul>
       <div className="vfy-cards">{v.kind === 'creator' ? <CreatorBody v={v} /> : <BrandBody v={v} />}<Images v={v} /><Docs v={v} reload={d => r.set(d)} /><AllFields v={v} /></div>

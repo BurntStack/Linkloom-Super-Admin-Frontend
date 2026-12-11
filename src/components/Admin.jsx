@@ -72,10 +72,10 @@ export function useStagger(ref, sel, deps) {
 /* ---------- states ---------- */
 export const Loading = ({ what = 'this' }) => <div className="empty adm-state"><p className="t-h3">{`Loading ${what}`}</p><p className="muted">The Linkloom server can take up to a minute to wake up.</p></div>;
 export const Failed = ({ err, retry, what = 'This' }) => (
-  <div className="empty adm-state"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{err && err.status === 403 ? 'Not available for your role' : `${what} did not load.`}</p>
+  <div className="empty adm-state"><img src="/assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{err && err.status === 403 ? 'Not available for your role' : `${what} did not load.`}</p>
     <p className="muted">{errText(err)}</p>{retry && !(err && err.status === 403) ? <Lq className="lq-s lq-sm" onClick={retry}>Try again</Lq> : null}</div>
 );
-export const Empty = ({ title, text, img = 'step-05-stamp' }) => <div className="empty adm-state"><img src={`assets/${img}.svg`} width="160" height="117" alt="" /><p className="t-h3">{title}</p>{text ? <p className="muted">{text}</p> : null}</div>;
+export const Empty = ({ title, text, img = 'step-05-stamp' }) => <div className="empty adm-state"><img src={`/assets/${img}.svg`} width="160" height="117" alt="" /><p className="t-h3">{title}</p>{text ? <p className="muted">{text}</p> : null}</div>;
 /* a resource's three states in one */
 export function Gate({ r, what, children }) {
   if (r.err) return <Failed err={r.err} retry={r.reload} what={what} />;

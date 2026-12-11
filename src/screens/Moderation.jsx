@@ -19,7 +19,7 @@ const rep = r => ({
   reporter: nameOf(pick(r.reporter, r.reportedBy, r.createdBy)), target: nameOf(pick(r.target, r.reportedUser, r.subject, r.account, r.content)),
   targetId: idOf(pick(r.target, r.reportedUser, r.subject)), at: str(pick(r.createdAt, r.reportedAt))
 });
-const targetHref = r => (!r.targetId ? '' : /campaign/.test(r.kind) ? `#campaign-${r.targetId}` : /brand/.test(r.kind) ? `#brand-${r.targetId}` : /creator|profile|user/.test(r.kind) ? `#creator-${r.targetId}` : '');
+const targetHref = r => (!r.targetId ? '' : /campaign/.test(r.kind) ? `/campaign/${r.targetId}` : /brand/.test(r.kind) ? `/brand/${r.targetId}` : /creator|profile|user/.test(r.kind) ? `/creator/${r.targetId}` : '');
 
 function Queue() {
   const root = useRef(null);
@@ -31,11 +31,11 @@ function Queue() {
   return (
     <div className="view-in adm" ref={root}>
       <Head eyebrow="Moderation" title="Abuse reports" lede="Reported profiles, messages, files, reviews and campaigns." />
-      <nav className="chips" aria-label="Moderation queues"><a className="chip" href="#moderation" aria-current="page">Abuse reports</a><a className="chip" href="#marketplace-bids">Bid alerts</a><a className="chip" href="#marketplace-reviews">Reviews</a></nav>
+      <nav className="chips" aria-label="Moderation queues"><a className="chip" href="/moderation" aria-current="page">Abuse reports</a><a className="chip" href="/marketplace/bids">Bid alerts</a><a className="chip" href="/marketplace/reviews">Reviews</a></nav>
       <Seg label="Status" value={u.status} onChange={v => { u.status = v; rerender(); }} opts={[['open', 'Open'], ['actioned', 'Actioned'], ['dismissed', 'Dismissed'], ['', 'All']]} />
       <RoleNote area="moderation" doing="Acting on reports" />
       {p.err ? <Failed err={p.err} retry={p.reload} what="Abuse reports" /> : p.loading ? <Loading what="abuse reports" />
-        : rows.length ? <ul className="adm-list no-anchor">{rows.map(r => <Row key={r.id} href={`#report-${r.id}`} title={r.target || label(r.kind || 'report')}
+        : rows.length ? <ul className="adm-list no-anchor">{rows.map(r => <Row key={r.id} href={`/report/${r.id}`} title={r.target || label(r.kind || 'report')}
             sub={[label(r.kind || 'content'), r.reason && label(r.reason), r.reporter && `by ${r.reporter}`, when(r.at)].filter(Boolean).join(' · ')}
             pills={<Status s={r.status} />} />)}</ul>
         : <Empty title="No reports here." text="Reports from creators and brands show up here." />}
@@ -48,7 +48,7 @@ function Detail({ id }) {
   const root = useRef(null);
   const r = useLoad(() => api.report(id), [id]);
   useStagger(root, '.adm-card', [!!r.data]);
-  const back = <a className="btn-q adm-back" href="#moderation"><Icon n="back" />Abuse reports</a>;
+  const back = <a className="btn-q adm-back" href="/moderation"><Icon n="back" />Abuse reports</a>;
   if (r.err) return <div className="view-in adm">{back}<Failed err={r.err} retry={r.reload} what="This report" /></div>;
   if (!r.data) return <div className="view-in">{back}<Loading what="this report" /></div>;
   const d = r.data, x = rep(d), open = !/dismiss|resolv|action|closed|removed/.test(x.status);

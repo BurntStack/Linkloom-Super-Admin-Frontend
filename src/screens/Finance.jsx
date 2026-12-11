@@ -97,7 +97,7 @@ function Finance() {
       <Head eyebrow="Platform financials" title="Financials" lede="Revenue, escrow volume, commission, gateway cost and payouts. Read only." />
       <RoleNote area="finance" doing="Seeing financials" />
       <Summary />
-      <div className="adm-grid"><Payouts /><div className="adm-col"><Rules /><Lq as="a" className="lq-s lq-sm" href="#orders">Orders &amp; escrow</Lq></div></div>
+      <div className="adm-grid"><Payouts /><div className="adm-col"><Rules /><Lq as="a" className="lq-s lq-sm" href="/orders">Orders &amp; escrow</Lq></div></div>
     </div>
   );
 }

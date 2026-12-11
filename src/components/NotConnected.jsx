@@ -6,7 +6,7 @@ import { mo } from '../lib/mo.js';
 export function NotConnectedNote({ what, needs = [] }) {
   return (
     <div className="empty">
-      <img src="assets/step-04-orbit.svg" width="160" height="117" alt="" />
+      <img src="/assets/step-04-orbit.svg" width="160" height="117" alt="" />
       <p className="t-h3">{`${what} is not connected yet.`}</p>
       <p className="muted">The Linkloom backend does not have the endpoints for it yet, so there is nothing real to show here.</p>
       {needs.length ? <p className="muted">{'Needs: '}{needs.map((n, i) => <span key={n}>{i ? ', ' : ''}<code>{n}</code></span>)}</p> : null}

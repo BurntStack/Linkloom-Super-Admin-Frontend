@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://collab-api-ewju.onrender.com/$1" }
+    { "source": "/api/(.*)", "destination": "https://collab-api-ewju.onrender.com/$1" },
+    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ]
 }
