@@ -107,6 +107,13 @@ export async function request(path, o = {}) {
     const trimmed = Object.fromEntries(Object.entries(o.body).filter(([k]) => !drop.includes(k)));
     ({ res, body } = await call(path, { ...o, body: trimmed }));
   }
+  /* a list filter the backend does not know (it refuses unknown query fields): ask again without it; screens that
+     need the filter apply it themselves. limit and cursor are never dropped, so paging errors still show. */
+  const qdrop = res.status === 400 && o.query && o.body === undefined && unknownFields(body);
+  if (qdrop && qdrop.every(k => k in o.query && k !== 'limit' && k !== 'cursor')) {
+    const q = Object.fromEntries(Object.entries(o.query).filter(([k]) => !qdrop.includes(k)));
+    ({ res, body } = await call(path, { ...o, query: q }));
+  }
   if (res.status === 204) return { data: null, meta: null };
   if (!res.ok || !body || body.success === false) throw fail(res, body);
   return { data: body.data, meta: body.meta || null };
@@ -147,9 +154,13 @@ function nextOf(m, cursor, n, limit) {
     const more = Number.isFinite(pages) ? p < pages : Number.isFinite(total) ? p * N(m.limit ?? m.pageSize ?? limit) < total : m.hasMore === true;
     return more ? { page: p + 1 } : null;
   }
-  const seen = (Number.isFinite(N(at.offset)) ? N(at.offset) : Number.isFinite(N(m.offset)) ? N(m.offset) : 0) + n;
-  return (Number.isFinite(total) && seen < total) || m.hasMore === true ? { offset: seen } : null;
+  /* no cursor sent: the backend refuses ?offset= ("Unknown or read-only field") but its cursors are Django REST cursors,
+     and one that holds only an offset ("o=50") reads on from there */
+  const seen = skipOf(cursor) + n;
+  return (Number.isFinite(total) && seen < total) || m.hasMore === true ? skipCursor(seen) : null;
 }
+export const skipCursor = n => btoa('o=' + n);
+const skipOf = cursor => { try { const x = typeof cursor === 'string' && /^o=(\d+)$/.exec(atob(cursor)); return x ? Number(x[1]) : 0; } catch (e) { return 0; } };
 
 /* One page of a list: { rows, meta, next } (next is the cursor for the page after, or null). */
 export async function page(path, { query, cursor, limit = 25, signal } = {}) {

@@ -15,7 +15,7 @@ import L, { data } from '../lib/core.js';
 import { mo } from '../lib/mo.js';
 import { useRerender } from '../lib/hooks.js';
 import { api, can, whoCan, str, pick, num, arr, label, nameOf } from '../lib/admin.js';
-import { paise } from '../lib/api.js';
+import { paise, skipCursor } from '../lib/api.js';
 import { toCreator, toBrand, toReport, toOrder, toCampaign, toAudit, toSession, toCategory, toVerification, auditLabel } from '../lib/model.js';
 import { mailMask, mask, freeMail, gstState } from './Verify.jsx';
 import Av, { photoOf } from '../components/Av.jsx';
@@ -23,7 +23,7 @@ import Icon from '../components/Icon.jsx';
 import Lq from '../components/Lq.jsx';
 import { confirm, LogLine } from '../components/Confirm.jsx';
 import { addUser } from '../components/AddUser.jsx';
-import { useLoad, usePaged, More, Failed, Loading, Fields, Lists, errText, inr, when } from '../components/Admin.jsx';
+import { useLoad, Failed, Loading, Fields, Lists, errText, inr, when } from '../components/Admin.jsx';
 
 const ui = () => (data.ui.accounts = data.ui.accounts || { tab: 'creator', q: '', status: 'all', f: [], gender: '' });
 const BADGES = [['Verified Pro', 'Verified KYC and 5+ approved jobs'], ['Top rated', 'Rated 4.7 or more by brands'], ['Rising', 'Fast-growing new creator']];
@@ -62,77 +62,125 @@ const onUser = (a, p) => p.catch(e => { if (e && e.status === 404) { e.status = 
 /* ---------- add a creator or brand (Super admin): the onboarding sheet lives in components/AddUser.jsx ---------- */
 
 /* ---------- list ---------- */
-/* "Any status": the list with no status filter, plus every suspended account on the first page, because a backend
-   may leave suspended accounts out when no status is asked for. Duplicates are dropped in the list. */
-async function everyPage(fetch, q, max = 20) {
-  const out = []; let cursor = null, n = 0;
-  do { const r = await fetch(q, cursor); out.push(...r.rows); cursor = r.next; n++; } while (cursor && n < max);
-  return out;
+/* Every account of one kind, loaded once; status, verification, gender, the quick filters and search then run here on
+   the whole set, so every filter and the count agree, and the list shows 30 a page.
+   The admin list answers at most 50 at a time and does not always say how to read on (it refuses ?offset=), so:
+   - follow its cursor; without one, while pages come back full, a Django REST offset cursor ("o=50") reads on;
+   - ask once per status as well (a list with no status can leave suspended or deleted accounts out);
+   - creators: any creator on the public list still missing is read on its own.
+   A page seen before (the backend ignored the cursor) ends that walk. */
+const PER = 50, SHOW = 30;
+async function walk(fetch, q, into, max = 40) {
+  let cursor = null, skip = 0, total = null;
+  const seen = new Set();
+  for (let i = 0; i < max; i++) {
+    let r;
+    try { r = await fetch({ limit: PER, ...q }, cursor); } catch (e) { if (!i) throw e; break; }   // a later page failing keeps what loaded
+    if (!i) total = num(r.meta && pick(r.meta.total, r.meta.count, r.meta.totalCount));
+    const sig = r.rows.map(x => str(x && x.id)).join(',');
+    if (!r.rows.length || seen.has(sig)) break;
+    seen.add(sig);
+    for (const x of r.rows) { const id = str(x && x.id); if (id && !into.has(id)) into.set(id, x); }
+    skip += r.rows.length;
+    if (r.next) cursor = r.next;
+    else if (r.rows.length >= PER) cursor = skipCursor(skip);
+    else break;
+  }
+  return total;
 }
-const anyStatus = fetch => async (q, cursor) => {
-  const r = await fetch(q, cursor);
-  if (cursor) return r;
-  const extra = await everyPage(fetch, { ...q, status: 'suspended' }).catch(() => []);
-  const seen = new Set(r.rows.map(x => str(x && x.id)));
-  const add = extra.filter(x => !seen.has(str(x && x.id)));
-  return add.length ? { ...r, rows: [...r.rows, ...add], meta: { ...r.meta, extraSuspended: add.length } } : r;
-};
+async function loadAll(tab) {
+  const isC = tab === 'creator', fetch = isC ? api.creators : api.brands, into = new Map();
+  const total = await walk(fetch, {}, into);   // if this fails, the list says so
+  const [, pub] = await Promise.all([
+    Promise.all(['active', 'suspended', 'deleted'].map(status => walk(fetch, { status }, into).catch(() => null))),
+    isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])
+  ]);
+  const missing = pub.map(x => str(x && x.id)).filter(id => id && !into.has(id)).slice(0, 200);
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(missing.slice(i, i + 6).map(id => api.creator(id).then(d => { if (d && typeof d === 'object' && !into.has(id)) into.set(id, { ...d, id: pick(d.id, id) }); }, () => {})));
+  }
+  return { rows: [...into.values()], total, pub };
+}
+/* the last load of each tab, shown at once when the list opens again while a fresh one loads */
+const cache = {};
+/* what search looks through */
+const hay = a => [a.name, a.handle, a.email, a.city, a.contact, a.phone, a.id, a.raw && pick(a.raw.gstin, a.raw.legalName, a.raw.fullName, a.raw.user && a.raw.user.email)]
+  .filter(Boolean).join(' ').toLowerCase();
+
 const QF = {
-  creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro'), { badge: 'Verified Pro' }], ['feat', 'Featured', c => c.featured, { featured: 'true' }], ['rep', 'Has reports', c => c.reports > 0, { hasReports: 'true' }]],
-  brand: [['ver', 'Verified', b => b.verify === 'verified', { verified: 'true' }], ['spike', 'Posting spike', spike, { postingSpike: 'true' }], ['rep', 'Has reports', b => b.reports > 0, { hasReports: 'true' }]]
+  creator: [['pro', 'Verified Pro', c => hasBadge(c, 'Verified Pro')], ['feat', 'Featured', c => c.featured], ['rep', 'Has reports', c => c.reports > 0]],
+  brand: [['ver', 'Verified', b => b.verify === 'verified'], ['spike', 'Posting spike', spike], ['rep', 'Has reports', b => b.reports > 0]]
 };
 /* status chips. "Not verified": any account (active or suspended, not deleted) whose ID / business check is not approved */
 const STATUS = [['all', 'Any status'], ['unverified', 'Not verified'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']];
-const UNV_Q = { creator: { kyc: 'not_verified' }, brand: { verified: 'false' } };
 /* creators only, beside Not verified: one at a time, press again to clear. Gender is read from the record (or its account) */
 const GENDER = [['female', 'Female'], ['male', 'Male']];
 const genderOf = c => {
   const r = c.raw || {}, g = lc(pick(r.gender, r.user && r.user.gender, r.profile && r.profile.gender));
   return /^(f|female|woman)$/.test(g) ? 'female' : /^(m|male|man)$/.test(g) ? 'male' : g;
 };
+
+/* page numbers: all of them up to 7, otherwise the first, the last and the ones around this page */
+function Pager({ page, pages, go }) {
+  if (pages < 2) return null;
+  const nums = Array.from({ length: pages }, (_, i) => i + 1).filter(n => pages <= 7 || n === 1 || n === pages || Math.abs(n - page) <= 1);
+  return (
+    <nav className="acc-pager" aria-label="Pages">
+      <button className="chip" type="button" disabled={page <= 1} onClick={() => go(page - 1)}>Previous</button>
+      {nums.map((n, i) => [
+        i && n - nums[i - 1] > 1 ? <span className="acc-pager-gap" key={'gap' + n} aria-hidden="true">…</span> : null,
+        <button className="chip" type="button" key={n} aria-pressed={n === page} aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`} onClick={() => go(n)}>{n}</button>
+      ])}
+      <button className="chip" type="button" disabled={page >= pages} onClick={() => go(page + 1)}>Next</button>
+    </nav>
+  );
+}
+
 function List() {
   const root = useRef(null);
   const rerender = useRerender();
-  const u = ui(), isC = u.tab === 'creator';
+  const u = ui(), isC = u.tab === 'creator', noun = isC ? 'creators' : 'brands';
   const [q, setQ] = useState(u.q);
   useEffect(() => { const t = setTimeout(() => { if (u.q !== q) { u.q = q; rerender(); } }, 300); return () => clearTimeout(t); }, [q]);
-  const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
-  /* Any status, Not verified and Deleted ask the backend for every status (Not verified adds the verification filter) */
-  const wide = u.status === 'all' || u.status === 'deleted' || u.status === 'unverified';
+  const r = useLoad(() => loadAll(u.tab).then(d => (cache[u.tab] = d)), [u.tab]);
+  const d = r.data || cache[u.tab];
+  /* search on the server too: it can find accounts the list could not page to. Only accounts not already loaded are
+     added, so a backend that ignores the search changes nothing. */
+  const sr = useLoad(() => { const m = new Map(), s = u.q.trim(); return s ? walk(isC ? api.creators : api.brands, { q: s }, m, 4).then(() => [...m.values()], () => []) : Promise.resolve([]); }, [u.tab, u.q]);
+  const base = arr(d && d.rows), have = new Set(base.map(x => str(x && x.id)));
+  const hits = d ? arr(sr.data).filter(x => !have.has(str(x && x.id))) : [], hitIds = new Set(hits.map(x => str(x && x.id)));
+  const pubBy = Object.fromEntries(arr(d && d.pub).map(x => [str(x && x.id), x]));
+  /* every account, deleted ones marked; the public list fills followers, handles and city the admin record leaves out */
+  const all = [...base, ...hits].map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)))
+    .filter(Boolean).map(a => { a.deleted = isDeletedAccount(a); return a; });
   const g = isC ? u.gender || '' : '';
-  const query = Object.assign({ limit: 50, q: u.q, status: wide ? '' : u.status }, u.status === 'unverified' ? UNV_Q[u.tab] : null, g ? { gender: g } : null, ...fs.map(f => f[3]));
-  const fetcher = isC ? api.creators : api.brands;
-  const p = usePaged(wide ? anyStatus(fetcher) : fetcher, { tab: u.tab, ...query, view: u.status });
-  /* load every page at once, so the list and its count show everyone (up to 2,000 accounts) */
-  useEffect(() => { if (p.next && !p.more && !p.loading && !p.err && p.rows.length < 2000) p.loadMore(); }, [p.next, p.more, p.loading, p.err, p.rows.length]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const pub = useLoad(() => (isC ? api.publicCreators().then(x => x.rows).catch(() => []) : Promise.resolve([])), [isC]);
-  const pubBy = Object.fromEntries(arr(pub.data).map(x => [str(x.id), x]));
-  /* the public list knows followers, handles and city for creators brands can see: fill the gaps from it */
-  const ids = new Set();
-  const loaded = p.rows.filter(x => { const id = str(x && x.id); if (!id) return true; if (ids.has(id)) return false; ids.add(id); return true; })
-    .map(x => (isC ? toCreator(fill(flatOf(x), pubBy[str(x && x.id)])) : toBrand(x)));
-  /* every account, deleted ones marked: Any status shows them all, Deleted only those, Active and Suspended leave them out */
-  const all = loaded.filter(Boolean).map(a => { a.deleted = isDeletedAccount(a); return a; });
-  const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted : u.status === 'unverified' ? !a.deleted && (isC ? a.kyc : a.verify) !== 'verified' : !a.deleted && (u.status === 'suspended') === susp(a));
-  /* the same filters again here, in case the backend ignores one */
-  const rows = all.filter(a => byStatus(a) && (!g || genderOf(a) === g) && fs.every(f => f[2](a)));
+  const fs = QF[u.tab].filter(([k]) => u.f.includes(k));
+  const needle = u.q.trim().toLowerCase();
+  const byStatus = a => (u.status === 'all' ? true : u.status === 'deleted' ? a.deleted
+    : u.status === 'unverified' ? !a.deleted && (isC ? a.kyc : a.verify) !== 'verified'
+      : !a.deleted && (u.status === 'suspended') === susp(a));
+  const rows = all.filter(a => byStatus(a) && (!g || genderOf(a) === g) && fs.every(f => f[2](a)) && (!needle || hitIds.has(a.id) || hay(a).includes(needle)));
   /* gender is not on the server for most creators yet: say so rather than show an unexplained empty list */
   const noGender = g && all.length > 0 && !all.some(a => genderOf(a));
-  /* once every page is in, count what loaded (the server's total can leave out suspended or deleted accounts); while
-     pages are still coming, the server's total if it gives one */
-  const total = !p.next && !p.loading ? all.length : !(p.meta && p.meta.extraSuspended) ? num(p.meta && pick(p.meta.total, p.meta.count)) : null;
   const nSusp = all.filter(a => !a.deleted && susp(a)).length, nDel = all.filter(a => a.deleted).length;
-  useLayoutEffect(() => { if (!p.loading && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [p.loading, u.tab]);
+  const short = d && d.total != null && d.total > all.length ? d.total - all.length : 0;
+  /* 30 a page; any change of filter or search goes back to page 1 */
+  const sig = [u.tab, needle, u.status, g, u.f.join()].join('|');
+  if (u.sig !== sig) { u.sig = sig; u.page = 1; }
+  const pages = Math.max(1, Math.ceil(rows.length / SHOW)), page = Math.min(Math.max(1, u.page || 1), pages);
+  const shown = rows.slice((page - 1) * SHOW, page * SHOW);
+  useLayoutEffect(() => { if (d && root.current) mo('stagger', [...root.current.querySelectorAll('.acc-row')]); }, [!!d, u.tab, page]);
   const set = fn => { const items = root.current ? [...root.current.querySelectorAll('.acc-list>li')] : []; fn(); mo('flip', () => {}, items); rerender(); };
+  const go = n => { u.page = n; rerender(); if (root.current) root.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const dirty = u.q || u.status !== 'all' || u.f.length || g;
   return (
     <div className="view-in acc" ref={root}>
       <header className="page-h acc-head">
         <div className="t"><p className="t-eyebrow">Accounts</p><h1 className="t-h1">People and brands on Linkloom</h1>
-          <p className="muted">{total != null ? `${total} ${isC ? 'creators' : 'brands'}` : `${all.length}${p.next ? '+' : ''} ${isC ? 'creators' : 'brands'}`}{nSusp ? `, ${nSusp} suspended` : ''}{nDel ? `, ${nDel} deleted` : ''}. Changes here are logged.</p></div>
+          <p className="muted">{d ? `${all.length} ${noun}${nSusp ? `, ${nSusp} suspended` : ''}${nDel ? `, ${nDel} deleted` : ''}. ` : ''}Changes here are logged.</p></div>
         <div className="acc-head-a"><div className="acc-search"><Icon n="search" /><label className="sr-only" htmlFor="accQ">Search accounts</label>
-          <input className="input" id="accQ" type="search" autoComplete="off" spellCheck="false" placeholder="Name, @handle, city or GSTIN" value={q} onChange={e => setQ(e.target.value)} /></div>
-        {can('addUser') ? <Lq className="lq-p acc-add" onClick={() => addUser(u.tab, t => { if (u.tab !== t) set(() => { u.tab = t; u.f = []; }); else p.reload(); })}><Icon n="plus" className="ic" />Add user</Lq> : null}</div>
+          <input className="input" id="accQ" type="search" autoComplete="off" spellCheck="false" placeholder="Name, @handle, email, city or GSTIN" value={q} onChange={e => setQ(e.target.value)} /></div>
+        {can('addUser') ? <Lq className="lq-p acc-add" onClick={() => addUser(u.tab, t => { if (u.tab !== t) set(() => { u.tab = t; u.f = []; }); else r.reload(); })}><Icon n="plus" className="ic" />Add user</Lq> : null}</div>
       </header>
       <div className="acc-bar">
         <div className="seg acc-seg" role="group" aria-label="Account type">
@@ -145,13 +193,15 @@ function List() {
         ])}</div>
         <div className="chips acc-qf" role="group" aria-label="Filters">{QF[u.tab].map(([k, t]) => <button className="chip" type="button" key={k} aria-pressed={u.f.includes(k)} onClick={() => set(() => { u.f = u.f.includes(k) ? u.f.filter(x => x !== k) : [...u.f, k]; })}>{t}</button>)}</div>
       </div>
-      <div className="acc-count"><p aria-live="polite"><b>{rows.length}</b>{` of ${total != null ? total : all.length} ${isC ? 'creators' : 'brands'}`}</p>
+      <div className="acc-count"><p aria-live="polite">{d ? <><b>{rows.length}</b>{` of ${all.length} ${noun}`}{pages > 1 ? ` · showing ${(page - 1) * SHOW + 1}–${Math.min(page * SHOW, rows.length)}` : ''}</> : null}</p>
         <button className="btn-q" type="button" hidden={!dirty} onClick={() => { setQ(''); set(() => { u.q = ''; u.status = 'all'; u.f = []; u.gender = ''; }); }}>Clear filters</button></div>
+      {short ? <p className="muted">{`The server counts ${d.total} ${noun}, but ${short} of them could not be read from the admin list.`}</p> : null}
       {noGender ? <p className="muted">No creator record has a gender yet. The backend does not store it, so this filter matches no one until it does.</p> : null}
-      {p.err ? <Failed err={p.err} retry={p.reload} what={isC ? 'Creators' : 'Brands'} /> : p.loading ? <Loading what={isC ? 'creators' : 'brands'} /> :
-        <ul className="acc-list no-anchor">{rows.length ? rows.map(a => isC ? <CRow c={a} key={a.id} /> : <BRow b={a} key={a.id} />)
-          : <li className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${isC ? 'creators' : 'brands'} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>}
-      <More p={p} auto />
+      {r.err && !d ? <Failed err={r.err} retry={r.reload} what={isC ? 'Creators' : 'Brands'} /> : !d ? <Loading what={noun} /> : <>
+        <ul className="acc-list no-anchor">{shown.length ? shown.map(a => isC ? <CRow c={a} key={a.id} /> : <BRow b={a} key={a.id} />)
+          : <li className="empty"><img src="assets/step-04-orbit.svg" width="160" height="117" alt="" /><p className="t-h3">{`No ${noun} match`}</p><p className="muted">Try another name, or clear the filters.</p></li>}</ul>
+        <Pager page={page} pages={pages} go={go} />
+      </>}
     </div>
   );
 }

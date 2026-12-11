@@ -14,6 +14,10 @@
 .acc-count{display:flex;align-items:baseline;gap:16px;margin-top:-16px}
 .acc-count p{font-size:15px;line-height:22px;color:var(--ll-slate)}
 .acc-count b{font-family:var(--ll-display);font-weight:400;font-size:24px;color:var(--ll-ink-text);margin-right:2px}
+.acc-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:24px 0 8px}
+.acc-pager .chip{min-width:44px;justify-content:center}
+.acc-pager .chip:disabled{opacity:.4;cursor:default}
+.acc-pager-gap{color:var(--ll-slate);padding:0 4px}
 .acc-list{display:flex;flex-direction:column;border-top:1px solid var(--ll-rule)}
 .acc-list>li{border-bottom:1px solid var(--ll-rule)}
 .acc-list>li.empty{border:0;margin-top:24px}
